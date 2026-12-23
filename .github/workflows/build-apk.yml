@@ -34,22 +34,26 @@ jobs:
         run: |
           if [ ! -f debug.keystore ]; then
             if [ -n "$DEBUG_KEYSTORE_BASE64" ]; then
-              printf '%s' "$DEBUG_KEYSTORE_BASE64" | base64 -d > debug.keystore
+              printf '%s' "$DEBUG_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > debug.keystore
+              echo "Decoded debug.keystore from DEBUG_KEYSTORE_BASE64 secret."
             elif [ -f debug.keystore.base64 ]; then
-              base64 -d debug.keystore.base64 > debug.keystore
+              tr -d '[:space:]' < debug.keystore.base64 | base64 -d > debug.keystore
+              echo "Decoded debug.keystore from repository debug.keystore.base64."
             else
-              echo "::warning::debug.keystore.base64 missing; generating ephemeral keystore (Google Sign-In SHA-1 will differ unless registered in Firebase)."
+              echo "::warning::DEBUG_KEYSTORE_BASE64 secret and debug.keystore.base64 are missing; generating ephemeral keystore (Google Sign-In will fail unless DEBUG_KEYSTORE_BASE64 secret is set)."
               keytool -genkeypair -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
             fi
           fi
-          keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey | grep -E 'SHA1:|SHA256:' || true
+          APK_SHA1=$(keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey | sed -n 's/.*SHA1:[[:space:]]*//p' | head -n 1 | tr -d ':' | tr '[:upper:]' '[:lower:]')
+          echo "Keystore SHA1 (hex): $APK_SHA1"
+          export APK_SHA1
           [ -f .env.example ] || touch .env.example
           [ -f .env ] || cp .env.example .env
           python3 - << 'PY'
           import json, os
 
           gs_path = "app/google-services.json"
-          secret = os.environ.get("GOOGLE_SERVICES_JSON", "").strip()
+          secret = os.environ.get("GOOGLE_SERVICES_JSON", "").strip().lstrip("\ufeff")
           if secret:
               with open(gs_path, "w", encoding="utf-8") as f:
                   f.write(secret)
@@ -102,11 +106,14 @@ jobs:
           with open(gs_path, "r", encoding="utf-8") as f:
               data = json.load(f)
           print("Firebase project_id:", data.get("project_info", {}).get("project_id"))
+          apk_sha1 = os.environ.get("APK_SHA1", "").strip().lower()
           for c in data.get("client", []):
               pkg = c.get("client_info", {}).get("android_client_info", {}).get("package_name")
               if pkg == "com.aistudio.prizebond.bdxkmq":
-                  hashes = [o.get("android_info", {}).get("certificate_hash") for o in c.get("oauth_client", []) if o.get("client_type") == 1]
+                  hashes = [o.get("android_info", {}).get("certificate_hash", "").lower() for o in c.get("oauth_client", []) if o.get("client_type") == 1]
                   print("Registered certificate_hash(es):", hashes)
+                  if apk_sha1 and apk_sha1 not in hashes:
+                      print(f"::warning::Keystore SHA1 ({apk_sha1}) does NOT match google-services.json ({hashes}). Add DEBUG_KEYSTORE_BASE64 secret in GitHub!")
           PY
 
       - name: Setup Gradle
