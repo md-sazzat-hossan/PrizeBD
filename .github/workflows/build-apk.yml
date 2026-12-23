@@ -90,7 +90,7 @@ jobs:
               }
               with open(gs_path, "w", encoding="utf-8") as f:
                   json.dump(fallback, f, indent=2)
-              print("Created structural CI app/google-services.json placeholder.")
+              print("::warning::GOOGLE_SERVICES_JSON secret is NOT set and app/google-services.json is absent. Google Sign-In and Firestore will NOT work until you add GOOGLE_SERVICES_JSON in GitHub Repository Secrets.")
           else:
               print("Using existing app/google-services.json from repository.")
           PY
