@@ -3,6 +3,6 @@
     <item
         android:width="66dp"
         android:height="66dp"
-        android:drawable="@drawable/ic_taka_note_icon"
+        android:drawable="@drawable/ic_prizebd_launcher"
         android:gravity="center" />
 </layer-list>
