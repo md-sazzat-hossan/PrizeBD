@@ -55,7 +55,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import com.example.auth.attemptAutoSignIn
 import com.example.auth.signOut
 import com.example.data.ADMIN_EMAIL
 import com.example.data.NotificationHelper
@@ -125,16 +124,6 @@ private fun PrizeBondAppRoot(repository: PrizeBondRepository) {
         }
         Firebase.auth.addAuthStateListener(listener)
         onDispose { Firebase.auth.removeAuthStateListener(listener) }
-    }
-
-    LaunchedEffect(Unit) {
-        attemptAutoSignIn(
-            context = context,
-            credentialManager = credentialManager,
-            onAuthSuccess = { currentUser = Firebase.auth.currentUser },
-            onUnauthenticated = { },
-            scope = scope
-        )
     }
 
     val isAdmin = currentUser?.let {

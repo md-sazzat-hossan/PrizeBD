@@ -3,6 +3,6 @@
     <item
         android:width="66dp"
         android:height="66dp"
-        android:drawable="@drawable/ic_prizebd_bold"
+        android:drawable="@drawable/ic_prizebd_white"
         android:gravity="center" />
 </layer-list>
