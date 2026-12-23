@@ -27,7 +27,7 @@ jobs:
             "$SDK_MGR" "platforms;android-37" "build-tools;37.0.0" || "$SDK_MGR" "platforms;android-37" "build-tools;36.0.0" || true
           fi
 
-      - name: Prepare debug keystore, env, and google-services.json
+      - name: Prepare debug keystore, env, and Firebase config
         env:
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: |
@@ -38,41 +38,62 @@ jobs:
               keytool -genkeypair -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
             fi
           fi
+          [ -f .env.example ] || touch .env.example
           [ -f .env ] || cp .env.example .env
-          if [ -n "$GOOGLE_SERVICES_JSON" ]; then
-            printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
-          elif [ ! -f app/google-services.json ]; then
-            cat << 'EOF' > app/google-services.json
-          {
-            "project_info": {
-              "project_number": "000000000000",
-              "project_id": "ci-placeholder-project"
-            },
-            "client": [
-              {
-                "client_info": {
-                  "mobilesdk_app_id": "1:000000000000:android:0000000000000000000000",
-                  "android_client_info": {
-                    "package_name": "com.aistudio.prizebond.bdxkmq"
-                  }
-                },
-                "oauth_client": [
-                  {
-                    "client_id": "000000000000-ciplaceholder.apps.googleusercontent.com",
-                    "client_type": 3
-                  }
-                ],
-                "api_key": [
-                  {
-                    "current_key": "CI_PLACEHOLDER_KEY"
-                  }
-                ]
+          python3 - << 'PY'
+          import json, os
+
+          gs_path = "app/google-services.json"
+          secret = os.environ.get("GOOGLE_SERVICES_JSON", "").strip()
+          if secret:
+              with open(gs_path, "w", encoding="utf-8") as f:
+                  f.write(secret)
+              print("Wrote app/google-services.json from GOOGLE_SERVICES_JSON secret.")
+          elif not os.path.exists(gs_path):
+              fallback = {
+                  "project_info": {
+                      "project_number": "123456789012",
+                      "project_id": "ci-placeholder-project"
+                  },
+                  "client": [
+                      {
+                          "client_info": {
+                              "mobilesdk_app_id": "1:123456789012:android:abcdef1234567890",
+                              "android_client_info": {
+                                  "package_name": "com.aistudio.prizebond.bdxkmq"
+                              }
+                          },
+                          "oauth_client": [
+                              {
+                                  "client_id": "123456789012-ciplaceholder.apps.googleusercontent.com",
+                                  "client_type": 3
+                              }
+                          ],
+                          "api_key": [
+                              {
+                                  "current_key": "CI_PLACEHOLDER_KEY"
+                              }
+                          ],
+                          "services": {
+                              "appinvite_service": {
+                                  "other_platform_oauth_client": [
+                                      {
+                                          "client_id": "123456789012-ciplaceholder.apps.googleusercontent.com",
+                                          "client_type": 3
+                                      }
+                                  ]
+                              }
+                          }
+                      }
+                  ],
+                  "configuration_version": "1"
               }
-            ],
-            "configuration_version": "1"
-          }
-          EOF
-          fi
+              with open(gs_path, "w", encoding="utf-8") as f:
+                  json.dump(fallback, f, indent=2)
+              print("Created structural CI app/google-services.json placeholder.")
+          else:
+              print("Using existing app/google-services.json from repository.")
+          PY
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -83,9 +104,9 @@ jobs:
         run: |
           if [ -f gradlew ]; then
             chmod +x gradlew
-            ./gradlew :app:assembleDebug --no-daemon --stacktrace
+            ./gradlew :app:assembleDebug --no-build-cache --no-daemon --stacktrace
           else
-            gradle :app:assembleDebug --no-daemon --stacktrace
+            gradle :app:assembleDebug --no-build-cache --no-daemon --stacktrace
           fi
 
       - name: Upload APK Artifact
