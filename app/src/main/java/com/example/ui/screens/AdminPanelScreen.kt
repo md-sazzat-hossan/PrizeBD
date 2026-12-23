@@ -75,6 +75,7 @@ import com.example.data.RequestStatus
 import com.example.ui.AdminViewModel
 import com.example.ui.components.StatusPill
 import com.example.ui.components.copyToClipboard
+import com.example.ui.components.isLikelyNonApkArchiveUrl
 import com.example.ui.theme.BondNumberStyle
 import com.example.ui.theme.Crimson100
 import com.example.ui.theme.Crimson600
@@ -762,11 +763,24 @@ private fun AdminSettingsTab(
                     OutlinedTextField(
                         value = updateUrl,
                         onValueChange = { updateUrl = it },
-                        label = { Text("APK / আপডেট ডাউনলোড লিংক (https://...)") },
-                        placeholder = { Text("https://github.com/.../app-release.apk") },
+                        label = { Text("সরাসরি APK ডাউনলোড লিংক (https://...)") },
+                        placeholder = { Text("https://github.com/.../releases/latest/download/PrizeBD-latest.apk") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
+                    if (isLikelyNonApkArchiveUrl(updateUrl)) {
+                        Text(
+                            text = "সতর্কতা: .zip বা GitHub Actions Artifact লিংক সরাসরি ফোনে ইনস্টল করলে 'There was a problem parsing the package' দেখায়! GitHub Releases-এর সরাসরি .apk লিংক ব্যবহার করুন।",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Crimson600
+                        )
+                    } else {
+                        Text(
+                            text = "টিপস: GitHub Release-এর সরাসরি .apk লিংক (.../releases/latest/download/PrizeBD-latest.apk) দিলে ভিজিটর সরাসরি ইনস্টল করতে পারবেন।",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,

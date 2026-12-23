@@ -5,6 +5,9 @@ on:
     branches: [ main, master ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -130,8 +133,31 @@ jobs:
             gradle :app:assembleDebug --no-build-cache --no-daemon --stacktrace
           fi
 
+      - name: Prepare direct installable APK and verify signature
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk PrizeBD-latest.apk
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          APKSIGNER=$(find "$SDK_ROOT/build-tools" -name apksigner 2>/dev/null | head -n 1 || true)
+          if [ -n "$APKSIGNER" ]; then
+            "$APKSIGNER" verify --print-certs PrizeBD-latest.apk
+          fi
+          echo "### Direct APK Download URL for Admin Panel Update Settings" >> "$GITHUB_STEP_SUMMARY"
+          echo "\`https://github.com/${{ github.repository }}/releases/latest/download/PrizeBD-latest.apk\`" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publish Direct APK to GitHub Release (latest)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release view latest >/dev/null 2>&1; then
+            gh release upload latest PrizeBD-latest.apk --clobber
+          else
+            gh release create latest PrizeBD-latest.apk \
+              --title "PrizeBD Latest APK" \
+              --notes "Direct installable APK (unsigned ZIP artifacts cannot be installed directly on Android; use this .apk download URL in Admin Panel)."
+          fi
+
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: prizebond-checker-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: PrizeBD-latest.apk

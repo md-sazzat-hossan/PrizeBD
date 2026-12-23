@@ -3,6 +3,6 @@
     <item
         android:width="66dp"
         android:height="66dp"
-        android:drawable="@drawable/ic_prizebond_app_logo_1798020877074"
+        android:drawable="@drawable/ic_taka_note_icon"
         android:gravity="center" />
 </layer-list>

@@ -83,20 +83,57 @@ fun openDialer(context: Context, phone: String) {
     }
 }
 
+fun normalizeUpdateDownloadUrl(rawUrl: String): String {
+    val clean = rawUrl.trim()
+    if (!clean.startsWith("https://")) return clean
+
+    // Convert Google Drive share links (.../file/d/<ID>/view or ?id=<ID>) to direct download URL
+    val driveFileMatch = Regex("""https://drive\.google\.com/file/d/([a-zA-Z0-9_-]+)""").find(clean)
+    if (driveFileMatch != null) {
+        val fileId = driveFileMatch.groupValues[1]
+        return "https://drive.usercontent.google.com/download?id=$fileId&export=download&confirm=t"
+    }
+    if (clean.startsWith("https://drive.google.com/open?")) {
+        val idParam = Uri.parse(clean).getQueryParameter("id")
+        if (!idParam.isNullOrBlank()) {
+            return "https://drive.usercontent.google.com/download?id=$idParam&export=download&confirm=t"
+        }
+    }
+
+    // Convert GitHub blob links to raw direct links
+    if (clean.startsWith("https://github.com/") && clean.contains("/blob/")) {
+        return clean.replace("/blob/", "/raw/")
+    }
+
+    // Convert Dropbox ?dl=0 to ?dl=1
+    if (clean.contains("dropbox.com") && clean.contains("dl=0")) {
+        return clean.replace("dl=0", "dl=1")
+    }
+
+    return clean
+}
+
+fun isLikelyNonApkArchiveUrl(url: String): Boolean {
+    val lower = url.trim().lowercase()
+    return lower.endsWith(".zip") ||
+        lower.contains(".zip?") ||
+        (lower.contains("github.com") && lower.contains("/actions/runs/") && lower.contains("/artifacts/"))
+}
+
 fun openExternalHttpsUrl(context: Context, url: String): Boolean {
-    val cleanUrl = url.trim()
-    if (!cleanUrl.startsWith("https://")) {
+    val normalizedUrl = normalizeUpdateDownloadUrl(url)
+    if (!normalizedUrl.startsWith("https://")) {
         Toast.makeText(context, "সঠিক আপডেট লিংক কনফিগার করা নেই।", Toast.LENGTH_SHORT).show()
         return false
     }
     return try {
-        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(cleanUrl)).apply {
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(normalizedUrl)).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         context.startActivity(intent)
         true
     } catch (_: ActivityNotFoundException) {
-        copyToClipboard(context, "আপডেট লিংক", cleanUrl)
+        copyToClipboard(context, "আপডেট লিংক", normalizedUrl)
         Toast.makeText(
             context,
             "ব্রাউজার পাওয়া যায়নি; আপডেট লিংক কপি করা হয়েছে।",
@@ -379,10 +416,11 @@ fun AppUpdateDialog(
                     style = MaterialTheme.typography.bodyMedium
                 )
 
+                val isZipOrArtifact = isLikelyNonApkArchiveUrl(config.updateUrl)
                 Surface(
                     shape = RoundedCornerShape(12.dp),
-                    color = Emerald50,
-                    border = BorderStroke(1.dp, Emerald800.copy(alpha = 0.25f)),
+                    color = if (isZipOrArtifact) Crimson100 else Emerald50,
+                    border = BorderStroke(1.dp, (if (isZipOrArtifact) Crimson600 else Emerald800).copy(alpha = 0.3f)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
@@ -393,24 +431,30 @@ fun AppUpdateDialog(
                         Icon(
                             imageVector = Icons.Rounded.Info,
                             contentDescription = null,
-                            tint = Emerald800,
+                            tint = if (isZipOrArtifact) Crimson600 else Emerald800,
                             modifier = Modifier.size(18.dp)
                         )
                         Text(
-                            text = if (hasValidUrl) {
-                                "নিচের বাটনে ট্যাপ করলে ব্রাউজার থেকে লেটেস্ট ভার্সন (APK/স্টোর) ডাউনলোড হবে। ডাউনলোড শেষে ফাইলটিতে ট্যাপ করে Install করুন — আপনার সেভ করা বন্ডগুলো সুরক্ষিত থাকবে।"
-                            } else {
-                                "এডমিন এখনো ডাউনলোড লিংক যুক্ত করেননি। কিছুক্ষণ পর আবার চেক করুন।"
+                            text = when {
+                                !hasValidUrl -> "এডমিন এখনো ডাউনলোড লিংক যুক্ত করেননি। কিছুক্ষণ পর আবার চেক করুন।"
+                                isZipOrArtifact -> "এই লিংকটি একটি ZIP আর্কাইভ হতে পারে। ডাউনলোডের পর ফাইল ম্যানেজার থেকে .zip ফাইলটি Extract/Unzip করে ভেতরের .apk ফাইলটি ইনস্টল করুন (সরাসরি ZIP ইনস্টল করলে Parsing error দেখায়)।"
+                                else -> "নিচের বাটনে ট্যাপ করলে ব্রাউজার থেকে সরাসরি .apk ফাইল ডাউনলোড হবে। ডাউনলোড শেষে ফাইলটিতে ট্যাপ করে Install করুন (প্রয়োজনে ব্রাউজারের Install unknown apps চালু করুন)।"
                             },
                             style = MaterialTheme.typography.bodySmall,
-                            color = Emerald900
+                            color = if (isZipOrArtifact) Crimson600 else Emerald900
                         )
                     }
                 }
 
                 if (hasValidUrl) {
                     OutlinedButton(
-                        onClick = { copyToClipboard(context, "আপডেট লিংক", config.updateUrl.trim()) },
+                        onClick = {
+                            copyToClipboard(
+                                context,
+                                "আপডেট লিংক",
+                                normalizeUpdateDownloadUrl(config.updateUrl)
+                            )
+                        },
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(48.dp)
