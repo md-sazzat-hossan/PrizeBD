@@ -30,14 +30,19 @@ jobs:
       - name: Prepare debug keystore, env, and Firebase config
         env:
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+          DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
         run: |
           if [ ! -f debug.keystore ]; then
-            if [ -f debug.keystore.base64 ]; then
+            if [ -n "$DEBUG_KEYSTORE_BASE64" ]; then
+              printf '%s' "$DEBUG_KEYSTORE_BASE64" | base64 -d > debug.keystore
+            elif [ -f debug.keystore.base64 ]; then
               base64 -d debug.keystore.base64 > debug.keystore
             else
+              echo "::warning::debug.keystore.base64 missing; generating ephemeral keystore (Google Sign-In SHA-1 will differ unless registered in Firebase)."
               keytool -genkeypair -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
             fi
           fi
+          keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey | grep -E 'SHA1:|SHA256:' || true
           [ -f .env.example ] || touch .env.example
           [ -f .env ] || cp .env.example .env
           python3 - << 'PY'
@@ -93,6 +98,15 @@ jobs:
               print("::warning::GOOGLE_SERVICES_JSON secret is NOT set and app/google-services.json is absent. Google Sign-In and Firestore will NOT work until you add GOOGLE_SERVICES_JSON in GitHub Repository Secrets.")
           else:
               print("Using existing app/google-services.json from repository.")
+
+          with open(gs_path, "r", encoding="utf-8") as f:
+              data = json.load(f)
+          print("Firebase project_id:", data.get("project_info", {}).get("project_id"))
+          for c in data.get("client", []):
+              pkg = c.get("client_info", {}).get("android_client_info", {}).get("package_name")
+              if pkg == "com.aistudio.prizebond.bdxkmq":
+                  hashes = [o.get("android_info", {}).get("certificate_hash") for o in c.get("oauth_client", []) if o.get("client_type") == 1]
+                  print("Registered certificate_hash(es):", hashes)
           PY
 
       - name: Setup Gradle
