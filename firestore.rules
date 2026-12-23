@@ -1,0 +1,300 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        (request.auth.token.get('email', '') == 'sazzzzzzzat@gmail.com' && request.auth.token.get('email_verified', false) == true)
+      );
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isBoundedString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    // --- Entity Validation Blueprints ---
+    function isValidUserProfile(data) {
+      return isBoundedString(data.userId, 1, 128) &&
+             isBoundedString(data.displayName, 1, 100) &&
+             isBoundedString(data.email, 3, 200) &&
+             data.alertMode in ['FREE', 'PAID_PENDING', 'PAID_ACTIVE'] &&
+             (!('phone' in data) || isBoundedString(data.phone, 0, 25)) &&
+             (!('paymentMethod' in data) || data.paymentMethod in ['NONE', 'BKASH', 'ROCKET']) &&
+             (!('paymentTrxId' in data) || isBoundedString(data.paymentTrxId, 0, 50)) &&
+             (!('paymentAmount' in data) || (data.paymentAmount is int && data.paymentAmount >= 0 && data.paymentAmount <= 100000)) &&
+             (!('bondCount' in data) || (data.bondCount is int && data.bondCount >= 0 && data.bondCount <= 10000)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidSavedBond(data) {
+      return isBoundedString(data.userId, 1, 128) &&
+             data.bondNumber is string && data.bondNumber.matches('^[0-9]{7}$') &&
+             (!('series' in data) || isBoundedString(data.series, 0, 20)) &&
+             (!('note' in data) || isBoundedString(data.note, 0, 160)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidNotification(data) {
+      return isBoundedString(data.userId, 1, 128) &&
+             isBoundedString(data.title, 1, 160) &&
+             isBoundedString(data.message, 1, 600) &&
+             data.category in ['WIN', 'PAYMENT', 'SYSTEM'] &&
+             data.readFlag is bool &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidDraw(data) {
+      return data.drawNumber is int && data.drawNumber >= 1 && data.drawNumber <= 10000 &&
+             isBoundedString(data.drawDate, 1, 80) &&
+             (!('seriesNote' in data) || isBoundedString(data.seriesNote, 0, 200)) &&
+             data.firstPrize is string && data.firstPrize.matches('^[0-9]{7}$') &&
+             data.secondPrize is string && data.secondPrize.matches('^[0-9]{7}$') &&
+             (!('thirdPrizes' in data) || (data.thirdPrizes is list && data.thirdPrizes.size() <= 20 && (data.thirdPrizes.size() == 0 || data.thirdPrizes[0] is string))) &&
+             (!('fourthPrizes' in data) || (data.fourthPrizes is list && data.fourthPrizes.size() <= 20 && (data.fourthPrizes.size() == 0 || data.fourthPrizes[0] is string))) &&
+             (!('fifthPrizes' in data) || (data.fifthPrizes is list && data.fifthPrizes.size() <= 200 && (data.fifthPrizes.size() == 0 || data.fifthPrizes[0] is string))) &&
+             (!('firstAmount' in data) || (data.firstAmount is int && data.firstAmount >= 0)) &&
+             (!('secondAmount' in data) || (data.secondAmount is int && data.secondAmount >= 0)) &&
+             (!('thirdAmount' in data) || (data.thirdAmount is int && data.thirdAmount >= 0)) &&
+             (!('fourthAmount' in data) || (data.fourthAmount is int && data.fourthAmount >= 0)) &&
+             (!('fifthAmount' in data) || (data.fifthAmount is int && data.fifthAmount >= 0)) &&
+             data.published is bool &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidListing(data) {
+      return isBoundedString(data.sellerUid, 1, 128) &&
+             data.bondNumber is string && data.bondNumber.matches('^[0-9]{7}$') &&
+             data.drawNumber is int && data.drawNumber >= 1 && data.drawNumber <= 10000 &&
+             isBoundedString(data.prizeRank, 1, 80) &&
+             data.prizeAmount is int && data.prizeAmount >= 100 && data.prizeAmount <= 10000000 &&
+             data.askingPrice is int && data.askingPrice >= 100 && data.askingPrice <= 10000000 &&
+             isBoundedString(data.sellerName, 1, 80) &&
+             isBoundedString(data.sellerPhone, 6, 25) &&
+             (!('note' in data) || isBoundedString(data.note, 0, 240)) &&
+             data.status in ['ACTIVE', 'SOLD'] &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidPaidRequest(data) {
+      return isBoundedString(data.userId, 1, 128) &&
+             isBoundedString(data.userName, 1, 100) &&
+             isBoundedString(data.userEmail, 3, 200) &&
+             isBoundedString(data.phone, 6, 25) &&
+             data.paymentMethod in ['BKASH', 'ROCKET'] &&
+             isBoundedString(data.trxId, 3, 50) &&
+             data.amount is int && data.amount >= 1 && data.amount <= 100000 &&
+             data.status in ['PENDING', 'APPROVED', 'REJECTED'] &&
+             (!('adminNote' in data) || isBoundedString(data.adminNote, 0, 200)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidPublicConfig(data) {
+      return isBoundedString(data.bkashNumber, 0, 25) &&
+             isBoundedString(data.rocketNumber, 0, 25) &&
+             data.paidModeFee is int && data.paidModeFee >= 0 && data.paidModeFee <= 10000 &&
+             (!('announcement' in data) || isBoundedString(data.announcement, 0, 500)) &&
+             data.latestVersionCode is int && data.latestVersionCode >= 1 && data.latestVersionCode <= 10000 &&
+             isBoundedString(data.latestVersionName, 1, 30) &&
+             (!('updateNotes' in data) || isBoundedString(data.updateNotes, 0, 600)) &&
+             (!('updateUrl' in data) || (data.updateUrl is string && data.updateUrl.size() <= 500 && (data.updateUrl == '' || data.updateUrl.matches('^https://.*')))) &&
+             (!('forceUpdate' in data) || data.forceUpdate is bool) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAdminSyncConfig(data) {
+      return data.sheetWebhookUrl is string &&
+             data.sheetWebhookUrl.size() <= 500 &&
+             (data.sheetWebhookUrl == '' || data.sheetWebhookUrl.matches('^https://.*')) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    // --- Collection Rules ---
+
+    // Admins registry
+    match /admins/{adminUid} {
+      allow get: if isValidId(adminUid) && (isOwner(adminUid) || isAdmin());
+      allow list: if isAdmin();
+      allow create, update, delete: if isAdmin();
+    }
+
+    // User Profiles (strict PII isolation)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(userId) &&
+                       isOwner(userId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().alertMode in ['FREE', 'PAID_PENDING'] &&
+                       incoming().keys().hasAll(['userId', 'displayName', 'email', 'alertMode', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'email', 'phone', 'alertMode', 'paymentMethod', 'paymentTrxId', 'paymentAmount', 'bondCount', 'createdAt', 'updatedAt']) &&
+                       isValidUserProfile(incoming());
+      allow update: if isValidId(userId) &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         isAdmin() ||
+                         (
+                           isOwner(userId) &&
+                           incoming().alertMode in ['FREE', 'PAID_PENDING'] &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'phone', 'alertMode', 'paymentMethod', 'paymentTrxId', 'paymentAmount', 'bondCount', 'updatedAt'])
+                         )
+                       );
+      allow delete: if isValidId(userId) && (isOwner(userId) || isAdmin());
+
+      // Saved Prize Bonds subcollection (wildcard inherited)
+      match /bonds/{bondId} {
+        allow get: if isValidId(userId) && isValidId(bondId) && (isOwner(userId) || isAdmin());
+        allow list: if isOwner(userId) || isAdmin();
+        allow create: if isValidId(userId) && isValidId(bondId) &&
+                         isOwner(userId) &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().keys().hasAll(['userId', 'bondNumber', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'bondNumber', 'series', 'note', 'createdAt', 'updatedAt']) &&
+                         isValidSavedBond(incoming());
+        allow update: if isValidId(userId) && isValidId(bondId) &&
+                         isOwner(userId) &&
+                         isValidSavedBond(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['bondNumber', 'series', 'note', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(bondId) && (isOwner(userId) || isAdmin());
+      }
+
+      // User Notifications subcollection
+      match /notifications/{notifId} {
+        allow get: if isValidId(userId) && isValidId(notifId) && (isOwner(userId) || isAdmin());
+        allow list: if isOwner(userId) || isAdmin();
+        allow create: if isValidId(userId) && isValidId(notifId) &&
+                         (isOwner(userId) || isAdmin()) &&
+                         incoming().userId == userId &&
+                         incoming().keys().hasAll(['userId', 'title', 'message', 'category', 'readFlag', 'createdAt']) &&
+                         incoming().keys().hasOnly(['userId', 'title', 'message', 'category', 'readFlag', 'createdAt']) &&
+                         isValidNotification(incoming());
+        allow update: if isValidId(userId) && isValidId(notifId) &&
+                         isValidNotification(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         (isOwner(userId) || isAdmin()) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['readFlag']);
+        allow delete: if isValidId(userId) && isValidId(notifId) && (isOwner(userId) || isAdmin());
+      }
+    }
+
+    // Prize Bond Draws (public read when published; Admin writes)
+    match /draws/{drawId} {
+      allow get: if isValidId(drawId) && (existing().published == true || isAdmin());
+      allow list: if existing().published == true || isAdmin();
+      allow create: if isValidId(drawId) && isAdmin() &&
+                       incoming().keys().hasAll(['drawNumber', 'drawDate', 'firstPrize', 'secondPrize', 'published', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['drawNumber', 'drawDate', 'seriesNote', 'firstPrize', 'secondPrize', 'thirdPrizes', 'fourthPrizes', 'fifthPrizes', 'firstAmount', 'secondAmount', 'thirdAmount', 'fourthAmount', 'fifthAmount', 'published', 'createdAt', 'updatedAt']) &&
+                       isValidDraw(incoming());
+      allow update: if isValidId(drawId) && isAdmin() &&
+                       isValidDraw(incoming()) &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['drawNumber', 'drawDate', 'seriesNote', 'firstPrize', 'secondPrize', 'thirdPrizes', 'fourthPrizes', 'fifthPrizes', 'firstAmount', 'secondAmount', 'thirdAmount', 'fourthAmount', 'fifthAmount', 'published', 'updatedAt']);
+      allow delete: if isValidId(drawId) && isAdmin();
+    }
+
+    // Winning Prize Bond Marketplace
+    match /marketplace/{listingId} {
+      allow get: if isValidId(listingId) && (existing().status == 'ACTIVE' || isAdmin() || (isSignedIn() && existing().sellerUid == request.auth.uid));
+      allow list: if existing().status == 'ACTIVE' || isAdmin() || (isSignedIn() && existing().sellerUid == request.auth.uid);
+      allow create: if isValidId(listingId) &&
+                       isSignedIn() &&
+                       incoming().sellerUid == request.auth.uid &&
+                       incoming().status == 'ACTIVE' &&
+                       incoming().keys().hasAll(['sellerUid', 'bondNumber', 'drawNumber', 'prizeRank', 'prizeAmount', 'askingPrice', 'sellerName', 'sellerPhone', 'status', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['sellerUid', 'bondNumber', 'drawNumber', 'prizeRank', 'prizeAmount', 'askingPrice', 'sellerName', 'sellerPhone', 'note', 'status', 'createdAt', 'updatedAt']) &&
+                       isValidListing(incoming());
+      allow update: if isValidId(listingId) &&
+                       isValidListing(incoming()) &&
+                       incoming().sellerUid == existing().sellerUid &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         isAdmin() ||
+                         (
+                           isSignedIn() && existing().sellerUid == request.auth.uid &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['askingPrice', 'sellerName', 'sellerPhone', 'note', 'status', 'updatedAt'])
+                         )
+                       );
+      allow delete: if isValidId(listingId) && (isAdmin() || (isSignedIn() && existing().sellerUid == request.auth.uid));
+    }
+
+    // Paid Mode (20 BDT bKash/Rocket) Verification Queue
+    match /paid_requests/{requestId} {
+      allow get: if isValidId(requestId) && (isAdmin() || (isSignedIn() && existing().userId == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && existing().userId == request.auth.uid);
+      allow create: if isValidId(requestId) &&
+                       isSignedIn() &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().status == 'PENDING' &&
+                       incoming().keys().hasAll(['userId', 'userName', 'userEmail', 'phone', 'paymentMethod', 'trxId', 'amount', 'status', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'userName', 'userEmail', 'phone', 'paymentMethod', 'trxId', 'amount', 'status', 'adminNote', 'createdAt', 'updatedAt']) &&
+                       isValidPaidRequest(incoming());
+      allow update: if isValidId(requestId) &&
+                       isAdmin() &&
+                       isValidPaidRequest(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminNote', 'updatedAt']);
+      allow delete: if isValidId(requestId) && (isAdmin() || (isSignedIn() && existing().userId == request.auth.uid && existing().status == 'PENDING'));
+    }
+
+    // Public Remote App Config (bKash/Rocket, announcements, version check)
+    match /app_config/{configId} {
+      allow get: if isValidId(configId);
+      allow create, update: if isValidId(configId) && isAdmin() &&
+                               incoming().keys().hasAll(['bkashNumber', 'rocketNumber', 'paidModeFee', 'latestVersionCode', 'latestVersionName', 'updatedAt']) &&
+                               incoming().keys().hasOnly(['bkashNumber', 'rocketNumber', 'paidModeFee', 'announcement', 'latestVersionCode', 'latestVersionName', 'updateNotes', 'updateUrl', 'forceUpdate', 'updatedAt']) &&
+                               isValidPublicConfig(incoming());
+      allow delete: if isValidId(configId) && isAdmin();
+    }
+
+    // Admin-only Private Sync Config (Google Sheets Apps Script webhook URL)
+    match /admin_config/{configId} {
+      allow get, list: if isAdmin();
+      allow create, update: if isValidId(configId) && isAdmin() &&
+                               incoming().keys().hasAll(['sheetWebhookUrl', 'updatedAt']) &&
+                               incoming().keys().hasOnly(['sheetWebhookUrl', 'updatedAt']) &&
+                               isValidAdminSyncConfig(incoming());
+      allow delete: if isValidId(configId) && isAdmin();
+    }
+  }
+}

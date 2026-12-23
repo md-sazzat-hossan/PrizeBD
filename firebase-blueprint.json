@@ -1,0 +1,190 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Registered user profile and prize alert mode preferences.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the user." },
+        "displayName": { "type": "string", "description": "User full display name." },
+        "email": { "type": "string", "description": "User Google account email." },
+        "phone": { "type": "string", "description": "Mobile number for SMS and phone call alerts." },
+        "alertMode": { "type": "string", "enum": ["FREE", "PAID_PENDING", "PAID_ACTIVE"], "description": "Current alert subscription mode." },
+        "paymentMethod": { "type": "string", "enum": ["NONE", "BKASH", "ROCKET"], "description": "Selected advance payment method." },
+        "paymentTrxId": { "type": "string", "description": "bKash or Rocket transaction ID for Paid Mode." },
+        "paymentAmount": { "type": "integer", "description": "Amount paid in BDT." },
+        "bondCount": { "type": "integer", "description": "Total saved prize bond numbers." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Written using FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Written using FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "displayName", "email", "alertMode", "createdAt", "updatedAt"]
+    },
+    "SavedBond": {
+      "title": "SavedBond",
+      "description": "A 7-digit government prize bond serial saved by a signed-in user.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "bondNumber": { "type": "string", "description": "Normalized 7-digit English numeric bond serial." },
+        "series": { "type": "string", "description": "Optional bond series code." },
+        "note": { "type": "string", "description": "Optional personal label or purchase note." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Written using FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Written using FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "bondNumber", "createdAt", "updatedAt"]
+    },
+    "UserNotification": {
+      "title": "UserNotification",
+      "description": "In-app alert history item for prize wins and payment updates.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Recipient Firebase Auth UID." },
+        "title": { "type": "string", "description": "Alert title." },
+        "message": { "type": "string", "description": "Alert details." },
+        "category": { "type": "string", "enum": ["WIN", "PAYMENT", "SYSTEM"], "description": "Alert category." },
+        "readFlag": { "type": "boolean", "description": "Whether the user has read the alert." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Written using FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "title", "message", "category", "readFlag", "createdAt"]
+    },
+    "PrizeDraw": {
+      "title": "PrizeDraw",
+      "description": "Official prize bond lottery draw result record managed by Admin.",
+      "type": "object",
+      "properties": {
+        "drawNumber": { "type": "integer", "description": "Draw number (e.g. 118)." },
+        "drawDate": { "type": "string", "description": "Draw date display text." },
+        "seriesNote": { "type": "string", "description": "Series eligibility note." },
+        "firstPrize": { "type": "string", "description": "7-digit first prize serial." },
+        "secondPrize": { "type": "string", "description": "7-digit second prize serial." },
+        "thirdPrizes": { "type": "array", "description": "List of 7-digit third prize serials." },
+        "fourthPrizes": { "type": "array", "description": "List of 7-digit fourth prize serials." },
+        "fifthPrizes": { "type": "array", "description": "List of 7-digit fifth prize serials." },
+        "firstAmount": { "type": "integer", "description": "First prize amount in BDT." },
+        "secondAmount": { "type": "integer", "description": "Second prize amount in BDT." },
+        "thirdAmount": { "type": "integer", "description": "Third prize amount in BDT." },
+        "fourthAmount": { "type": "integer", "description": "Fourth prize amount in BDT." },
+        "fifthAmount": { "type": "integer", "description": "Fifth prize amount in BDT." },
+        "published": { "type": "boolean", "description": "Whether visible to public users." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Written using FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Written using FieldValue.serverTimestamp()." }
+      },
+      "required": ["drawNumber", "drawDate", "firstPrize", "secondPrize", "published", "createdAt", "updatedAt"]
+    },
+    "MarketplaceListing": {
+      "title": "MarketplaceListing",
+      "description": "Winning prize bond listed for sale by its owner.",
+      "type": "object",
+      "properties": {
+        "sellerUid": { "type": "string", "description": "Seller Firebase Auth UID." },
+        "bondNumber": { "type": "string", "description": "7-digit winning prize bond serial." },
+        "drawNumber": { "type": "integer", "description": "Draw number where the bond won." },
+        "prizeRank": { "type": "string", "description": "Prize tier description." },
+        "prizeAmount": { "type": "integer", "description": "Original prize value in BDT." },
+        "askingPrice": { "type": "integer", "description": "Seller asking price in BDT." },
+        "sellerName": { "type": "string", "description": "Seller contact name shown on contact tap." },
+        "sellerPhone": { "type": "string", "description": "Seller mobile number shown on contact tap." },
+        "note": { "type": "string", "description": "Optional location or handover note." },
+        "status": { "type": "string", "enum": ["ACTIVE", "SOLD"], "description": "Listing visibility status." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Written using FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Written using FieldValue.serverTimestamp()." }
+      },
+      "required": ["sellerUid", "bondNumber", "drawNumber", "prizeRank", "prizeAmount", "askingPrice", "sellerName", "sellerPhone", "status", "createdAt", "updatedAt"]
+    },
+    "PaidRequest": {
+      "title": "PaidRequest",
+      "description": "Paid Mode (20 BDT advance) verification request submitted by a user.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Requester Firebase Auth UID." },
+        "userName": { "type": "string", "description": "Requester name." },
+        "userEmail": { "type": "string", "description": "Requester email." },
+        "phone": { "type": "string", "description": "Mobile number for SMS and phone call alerts." },
+        "paymentMethod": { "type": "string", "enum": ["BKASH", "ROCKET"], "description": "Payment channel." },
+        "trxId": { "type": "string", "description": "Transaction ID." },
+        "amount": { "type": "integer", "description": "Payment amount in BDT." },
+        "status": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED"], "description": "Verification status." },
+        "adminNote": { "type": "string", "description": "Optional admin review comment." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Written using FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Written using FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "userName", "userEmail", "phone", "paymentMethod", "trxId", "amount", "status", "createdAt", "updatedAt"]
+    },
+    "PublicAppConfig": {
+      "title": "PublicAppConfig",
+      "description": "Public remote settings, payment numbers, announcements, and latest app version info.",
+      "type": "object",
+      "properties": {
+        "bkashNumber": { "type": "string", "description": "Owner personal bKash number." },
+        "rocketNumber": { "type": "string", "description": "Owner personal Rocket number." },
+        "paidModeFee": { "type": "integer", "description": "Advance fee in BDT." },
+        "announcement": { "type": "string", "description": "Banner notice shown in home screen." },
+        "latestVersionCode": { "type": "integer", "description": "Latest published versionCode." },
+        "latestVersionName": { "type": "string", "description": "Latest published versionName." },
+        "updateNotes": { "type": "string", "description": "Changelog message." },
+        "updateUrl": { "type": "string", "description": "HTTPS update link." },
+        "forceUpdate": { "type": "boolean", "description": "Whether update prompt is urgent." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Written using FieldValue.serverTimestamp()." }
+      },
+      "required": ["bkashNumber", "rocketNumber", "paidModeFee", "latestVersionCode", "latestVersionName", "updatedAt"]
+    },
+    "AdminSyncConfig": {
+      "title": "AdminSyncConfig",
+      "description": "Private admin-only Google Apps Script webhook URL for Google Sheets sync.",
+      "type": "object",
+      "properties": {
+        "sheetWebhookUrl": { "type": "string", "description": "HTTPS Google Apps Script Web App URL." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Written using FieldValue.serverTimestamp()." }
+      },
+      "required": ["sheetWebhookUrl", "updatedAt"]
+    },
+    "AdminRole": {
+      "title": "AdminRole",
+      "description": "Marker document granting admin access.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "description": "Admin email." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Written using FieldValue.serverTimestamp()." }
+      },
+      "required": ["email"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Per-user profile and alert preferences."
+    },
+    "/users/{userId}/bonds/{bondId}": {
+      "schema": { "$ref": "#/entities/SavedBond" },
+      "description": "User-saved prize bond numbers."
+    },
+    "/users/{userId}/notifications/{notifId}": {
+      "schema": { "$ref": "#/entities/UserNotification" },
+      "description": "User alert notification history."
+    },
+    "/draws/{drawId}": {
+      "schema": { "$ref": "#/entities/PrizeDraw" },
+      "description": "Published prize bond draw results."
+    },
+    "/marketplace/{listingId}": {
+      "schema": { "$ref": "#/entities/MarketplaceListing" },
+      "description": "Winning prize bond buy/sell listings."
+    },
+    "/paid_requests/{requestId}": {
+      "schema": { "$ref": "#/entities/PaidRequest" },
+      "description": "Paid Mode advance payment verification queue."
+    },
+    "/app_config/{configId}": {
+      "schema": { "$ref": "#/entities/PublicAppConfig" },
+      "description": "Public remote configuration and update info."
+    },
+    "/admin_config/{configId}": {
+      "schema": { "$ref": "#/entities/AdminSyncConfig" },
+      "description": "Private admin Google Sheets sync configuration."
+    },
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminRole" },
+      "description": "Trusted admin role registry."
+    }
+  }
+}
