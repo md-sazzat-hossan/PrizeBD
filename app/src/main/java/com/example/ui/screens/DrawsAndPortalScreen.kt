@@ -22,15 +22,19 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.AdminPanelSettings
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Logout
 import androidx.compose.material.icons.rounded.ReceiptLong
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -51,10 +55,13 @@ import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
 import com.example.data.PrizeDraw
 import com.example.data.PrizeMatcher
+import com.example.data.PublicAppConfig
 import com.example.data.UiState
 import com.example.ui.components.GoogleSignInButton
 import com.example.ui.components.StatusPill
 import com.example.ui.theme.BondNumberStyle
+import com.example.ui.theme.Crimson100
+import com.example.ui.theme.Crimson600
 import com.example.ui.theme.Emerald100
 import com.example.ui.theme.Emerald50
 import com.example.ui.theme.Emerald800
@@ -68,6 +75,8 @@ import com.example.ui.theme.JetBrainsMonoFontFamily
 @Composable
 fun DrawsAndPortalScreen(
     drawsState: UiState<List<PrizeDraw>>,
+    publicConfig: PublicAppConfig,
+    isCheckingUpdate: Boolean,
     userEmail: String?,
     userName: String?,
     isAdmin: Boolean,
@@ -75,6 +84,8 @@ fun DrawsAndPortalScreen(
     onAuthError: (String) -> Unit,
     onSignOut: () -> Unit,
     onOpenAdminPanel: () -> Unit,
+    onCheckForUpdate: () -> Unit,
+    onOpenUpdateDialog: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val draws = (drawsState as? UiState.Success)?.data.orEmpty()
@@ -199,6 +210,150 @@ fun DrawsAndPortalScreen(
                             onAuthError = onAuthError,
                             modifier = Modifier.fillMaxWidth()
                         )
+                    }
+                }
+            }
+        }
+
+        // Visitor-accessible Latest Version App Update & Installation Card
+        item {
+            val currentCode = BuildConfig.VERSION_CODE.toLong()
+            val hasUpdate = publicConfig.latestVersionCode > currentCode
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("app_update_card"),
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = if (hasUpdate) Gold50 else MaterialTheme.colorScheme.surface
+                ),
+                border = BorderStroke(
+                    width = if (hasUpdate) 1.5.dp else 1.dp,
+                    color = if (hasUpdate) Gold600.copy(alpha = 0.6f) else MaterialTheme.colorScheme.outlineVariant
+                )
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (hasUpdate) Gold600 else Emerald100,
+                                modifier = Modifier.size(40.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.SystemUpdate,
+                                    contentDescription = "অ্যাপ আপডেট",
+                                    tint = if (hasUpdate) Color.White else Emerald900,
+                                    modifier = Modifier.padding(8.dp)
+                                )
+                            }
+                            Column {
+                                Text(
+                                    text = "অ্যাপ আপডেট (Latest Version)",
+                                    style = MaterialTheme.typography.titleMedium
+                                )
+                                Text(
+                                    text = "বর্তমান ভার্সন: v${BuildConfig.VERSION_NAME} (কোড ${PrizeMatcher.toBengaliDigits(BuildConfig.VERSION_CODE.toString())})",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        StatusPill(
+                            text = when {
+                                hasUpdate && publicConfig.forceUpdate -> "জরুরি আপডেট"
+                                hasUpdate -> "নতুন আপডেট"
+                                else -> "আপ-টু-ডেট"
+                            },
+                            containerColor = when {
+                                hasUpdate && publicConfig.forceUpdate -> Crimson100
+                                hasUpdate -> Gold100
+                                else -> Emerald100
+                            },
+                            contentColor = when {
+                                hasUpdate && publicConfig.forceUpdate -> Crimson600
+                                hasUpdate -> Gold700
+                                else -> Emerald900
+                            }
+                        )
+                    }
+
+                    if (hasUpdate) {
+                        Text(
+                            text = "নতুন ভার্সন v${publicConfig.latestVersionName} (কোড ${PrizeMatcher.toBengaliDigits(publicConfig.latestVersionCode.toString())}) পাওয়া গেছে। ${publicConfig.updateNotes}".trim(),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color(0xFF451A03)
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Button(
+                                onClick = onOpenUpdateDialog,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("portal_install_update_button"),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = if (publicConfig.forceUpdate) Crimson600 else Gold600,
+                                    contentColor = Color.White
+                                ),
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("ডাউনলোড ও ইনস্টল")
+                            }
+                            OutlinedButton(
+                                onClick = onCheckForUpdate,
+                                enabled = !isCheckingUpdate,
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .testTag("check_app_update_button"),
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                if (isCheckingUpdate) {
+                                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                } else {
+                                    Icon(Icons.Rounded.Refresh, contentDescription = "পুনরায় চেক করুন", modifier = Modifier.size(18.dp))
+                                }
+                            }
+                        }
+                    } else {
+                        Text(
+                            text = "আপনি এখন অ্যাপের লেটেস্ট ভার্সন ব্যবহার করছেন। নতুন রিলিজ এসেছে কিনা সরাসরি সার্ভার থেকে চেক করতে নিচের বাটনে ট্যাপ করুন।",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        OutlinedButton(
+                            onClick = onCheckForUpdate,
+                            enabled = !isCheckingUpdate,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("check_app_update_button"),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            if (isCheckingUpdate) {
+                                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("আপডেট চেক করা হচ্ছে...")
+                            } else {
+                                Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("লেটেস্ট ভার্সন চেক করুন")
+                            }
+                        }
                     }
                 }
             }

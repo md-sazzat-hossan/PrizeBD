@@ -10,6 +10,7 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.Query
+import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -90,6 +91,39 @@ class PrizeBondRepository(private val db: FirebaseFirestore) {
                 unwrapFirestoreError(error, OperationType.GET, "app_config/public")
                 throw error
             }
+
+    suspend fun fetchLatestPublicConfigFromServer(): Result<PublicAppConfig> {
+        val path = "app_config/public"
+        return try {
+            val snap = db.collection("app_config").document("public")
+                .get(Source.SERVER)
+                .await()
+            val config = if (snap.exists()) {
+                snap.toObject(PublicAppConfig::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                    ?: PublicAppConfig()
+            } else {
+                PublicAppConfig()
+            }
+            Result.success(config)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            try {
+                val cachedSnap = db.collection("app_config").document("public").get().await()
+                val cached = if (cachedSnap.exists()) {
+                    cachedSnap.toObject(PublicAppConfig::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        ?: PublicAppConfig()
+                } else {
+                    PublicAppConfig()
+                }
+                Result.success(cached)
+            } catch (fallbackErr: Exception) {
+                if (fallbackErr is CancellationException) throw fallbackErr
+                handleFirestoreError(e, OperationType.GET, path)
+                Result.failure(e)
+            }
+        }
+    }
 
     // --- User Profile ---
     suspend fun ensureUserProfile(): Result<Unit> {
@@ -733,6 +767,10 @@ class PrizeBondRepository(private val db: FirebaseFirestore) {
     }
 
     suspend fun savePublicConfig(config: PublicAppConfig): Result<Unit> {
+        val cleanUpdateUrl = config.updateUrl.trim().take(500)
+        if (cleanUpdateUrl.isNotEmpty() && !cleanUpdateUrl.startsWith("https://")) {
+            return Result.failure(IllegalArgumentException("আপডেট লিংক অবশ্যই https:// দিয়ে শুরু হতে হবে।"))
+        }
         val path = "app_config/public"
         return try {
             requireUserId()
@@ -745,7 +783,7 @@ class PrizeBondRepository(private val db: FirebaseFirestore) {
                     "latestVersionCode" to config.latestVersionCode.coerceIn(1L, 10000L),
                     "latestVersionName" to config.latestVersionName.trim().ifBlank { "1.0" }.take(30),
                     "updateNotes" to config.updateNotes.trim().take(600),
-                    "updateUrl" to config.updateUrl.trim().take(500),
+                    "updateUrl" to cleanUpdateUrl,
                     "forceUpdate" to config.forceUpdate,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )

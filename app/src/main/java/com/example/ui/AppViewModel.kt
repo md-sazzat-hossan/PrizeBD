@@ -86,6 +86,12 @@ class AppViewModel(
     private val _statusMessage = MutableStateFlow<String?>(null)
     val statusMessage: StateFlow<String?> = _statusMessage.asStateFlow()
 
+    private val _isCheckingUpdate = MutableStateFlow(false)
+    val isCheckingUpdate: StateFlow<Boolean> = _isCheckingUpdate.asStateFlow()
+
+    private val _updateDialogConfig = MutableStateFlow<PublicAppConfig?>(null)
+    val updateDialogConfig: StateFlow<PublicAppConfig?> = _updateDialogConfig.asStateFlow()
+
     fun updateSearchInput(value: String) {
         _searchInput.value = value
     }
@@ -104,6 +110,35 @@ class AppViewModel(
 
     fun clearCheckResult() {
         _checkResult.value = null
+    }
+
+    fun openUpdateDialog(config: PublicAppConfig) {
+        _updateDialogConfig.value = config
+    }
+
+    fun dismissUpdateDialog() {
+        _updateDialogConfig.value = null
+    }
+
+    fun checkForAppUpdate() {
+        if (_isCheckingUpdate.value) return
+        viewModelScope.launch {
+            _isCheckingUpdate.value = true
+            repository.fetchLatestPublicConfigFromServer()
+                .onSuccess { latest ->
+                    val currentCode = com.example.BuildConfig.VERSION_CODE.toLong()
+                    if (latest.latestVersionCode > currentCode) {
+                        _updateDialogConfig.value = latest
+                        _statusMessage.value = "নতুন ভার্সন v${latest.latestVersionName} পাওয়া গেছে!"
+                    } else {
+                        _statusMessage.value = "আপনার অ্যাপটি সর্বশেষ ভার্সনে রয়েছে (v${com.example.BuildConfig.VERSION_NAME})।"
+                    }
+                }
+                .onFailure {
+                    _statusMessage.value = "আপডেট যাচাই করা যায়নি। ইন্টারনেট সংযোগ পরীক্ষা করুন।"
+                }
+            _isCheckingUpdate.value = false
+        }
     }
 
     fun checkPrizeBonds() {

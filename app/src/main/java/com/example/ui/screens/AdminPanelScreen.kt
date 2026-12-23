@@ -66,6 +66,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.BuildConfig
 import com.example.data.AlertMode
 import com.example.data.GoogleSheetSync
 import com.example.data.PrizeMatcher
@@ -656,13 +657,25 @@ private fun AdminSettingsTab(
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
             ) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("অ্যাপ অটো-আপডেট নোটিশ", style = MaterialTheme.typography.titleMedium)
+                    Text("অ্যাপ লেটেস্ট ভার্সন ও ইনস্টল সেটিংস", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        text = "বর্তমান ইনস্টলড ভার্সন: v${BuildConfig.VERSION_NAME} (কোড ${PrizeMatcher.toBengaliDigits(BuildConfig.VERSION_CODE.toString())})। ভিজিটরকে নতুন আপডেট দিতে এর চেয়ে বড় Version Code ও ডাউনলোড লিংক দিন।",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Emerald900
+                    )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(verCode, { verCode = it }, label = { Text("Version Code") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.weight(1f))
                         OutlinedTextField(verName, { verName = it }, label = { Text("Version Name") }, singleLine = true, modifier = Modifier.weight(1f))
                     }
                     OutlinedTextField(updateNotes, { updateNotes = it }, label = { Text("নতুন আপডেটের বিবরণ") }, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(updateUrl, { updateUrl = it }, label = { Text("আপডেট লিংক (https://...)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(
+                        value = updateUrl,
+                        onValueChange = { updateUrl = it },
+                        label = { Text("APK / আপডেট ডাউনলোড লিংক (https://...)") },
+                        placeholder = { Text("https://github.com/.../app-release.apk") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,

@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -22,6 +23,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.AlertDialog
@@ -49,14 +52,20 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
+import com.example.BuildConfig
 import com.example.auth.onGoogleSignInClicked
 import com.example.data.MarketplaceListing
 import com.example.data.PrizeMatcher
 import com.example.data.PublicAppConfig
 import com.example.ui.theme.BondNumberStyle
+import com.example.ui.theme.Crimson100
+import com.example.ui.theme.Crimson600
 import com.example.ui.theme.Emerald100
+import com.example.ui.theme.Emerald50
+import com.example.ui.theme.Emerald800
 import com.example.ui.theme.Emerald900
 import com.example.ui.theme.Gold100
+import com.example.ui.theme.Gold50
 import com.example.ui.theme.Gold600
 import com.example.ui.theme.Gold700
 
@@ -74,10 +83,29 @@ fun openDialer(context: Context, phone: String) {
     }
 }
 
-fun openExternalHttpsUrl(context: Context, url: String) {
-    if (url.startsWith("https://")) {
-        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+fun openExternalHttpsUrl(context: Context, url: String): Boolean {
+    val cleanUrl = url.trim()
+    if (!cleanUrl.startsWith("https://")) {
+        Toast.makeText(context, "সঠিক আপডেট লিংক কনফিগার করা নেই।", Toast.LENGTH_SHORT).show()
+        return false
+    }
+    return try {
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(cleanUrl)).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
         context.startActivity(intent)
+        true
+    } catch (_: ActivityNotFoundException) {
+        copyToClipboard(context, "আপডেট লিংক", cleanUrl)
+        Toast.makeText(
+            context,
+            "ব্রাউজার পাওয়া যায়নি; আপডেট লিংক কপি করা হয়েছে।",
+            Toast.LENGTH_LONG
+        ).show()
+        false
+    } catch (_: Exception) {
+        Toast.makeText(context, "আপডেট লিংক খোলা যায়নি।", Toast.LENGTH_SHORT).show()
+        false
     }
 }
 
@@ -193,15 +221,15 @@ fun StatusPill(
 fun UpdateBannerCard(
     config: PublicAppConfig,
     currentVersionCode: Long,
+    onOpenUpdateDialog: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     if (config.latestVersionCode <= currentVersionCode) return
-    val context = LocalContext.current
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
-        color = Gold100,
-        border = BorderStroke(1.dp, Gold600.copy(alpha = 0.5f))
+        color = if (config.forceUpdate) Crimson100 else Gold100,
+        border = BorderStroke(1.dp, (if (config.forceUpdate) Crimson600 else Gold600).copy(alpha = 0.55f))
     ) {
         Row(
             modifier = Modifier.padding(14.dp),
@@ -210,44 +238,227 @@ fun UpdateBannerCard(
         ) {
             Surface(
                 shape = RoundedCornerShape(12.dp),
-                color = Gold600,
-                modifier = Modifier.size(40.dp)
+                color = if (config.forceUpdate) Crimson600 else Gold600,
+                modifier = Modifier.size(42.dp)
             ) {
                 Icon(
                     imageVector = Icons.Rounded.SystemUpdate,
                     contentDescription = "আপডেট পাওয়া গেছে",
                     tint = Color.White,
-                    modifier = Modifier.padding(8.dp)
+                    modifier = Modifier.padding(9.dp)
                 )
             }
-            Column(modifier = Modifier.weight(1f)) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    text = "নতুন ভার্সন ${config.latestVersionName} এসেছে!",
+                    text = if (config.forceUpdate) {
+                        "জরুরি আপডেট: v${config.latestVersionName}"
+                    } else {
+                        "নতুন ভার্সন v${config.latestVersionName} এসেছে!"
+                    },
                     style = MaterialTheme.typography.titleSmall,
-                    color = Gold700
+                    color = if (config.forceUpdate) Crimson600 else Gold700
                 )
-                if (config.updateNotes.isNotBlank()) {
-                    Text(
-                        text = config.updateNotes,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Color(0xFF78350F)
-                    )
-                }
+                Text(
+                    text = config.updateNotes.ifBlank {
+                        "বর্তমান v${BuildConfig.VERSION_NAME} থেকে নতুন ভার্সনে আপডেট ও ইনস্টল করুন।"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color(0xFF451A03),
+                    maxLines = 2
+                )
             }
-            if (config.updateUrl.startsWith("https://")) {
-                FilledTonalButton(
-                    onClick = { openExternalHttpsUrl(context, config.updateUrl) },
-                    modifier = Modifier.testTag("update_app_button"),
-                    colors = ButtonDefaults.filledTonalButtonColors(
-                        containerColor = Gold600,
-                        contentColor = Color.White
-                    )
-                ) {
-                    Text("আপডেট")
-                }
+            FilledTonalButton(
+                onClick = onOpenUpdateDialog,
+                modifier = Modifier
+                    .height(48.dp)
+                    .testTag("update_app_button"),
+                colors = ButtonDefaults.filledTonalButtonColors(
+                    containerColor = if (config.forceUpdate) Crimson600 else Gold600,
+                    contentColor = Color.White
+                )
+            ) {
+                Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(4.dp))
+                Text("আপডেট")
             }
         }
     }
+}
+
+@Composable
+fun AppUpdateDialog(
+    config: PublicAppConfig,
+    onDismiss: () -> Unit,
+    onLaunchFailed: (String) -> Unit = {}
+) {
+    val context = LocalContext.current
+    val hasValidUrl = config.updateUrl.trim().startsWith("https://")
+    val isNewerAvailable = config.latestVersionCode > BuildConfig.VERSION_CODE.toLong()
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = if (config.forceUpdate) Crimson100 else Gold100,
+                modifier = Modifier.size(52.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.SystemUpdate,
+                    contentDescription = null,
+                    tint = if (config.forceUpdate) Crimson600 else Gold700,
+                    modifier = Modifier.padding(12.dp)
+                )
+            }
+        },
+        title = {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                if (config.forceUpdate && isNewerAvailable) {
+                    StatusPill(
+                        text = "জরুরি অ্যাপ আপডেট",
+                        containerColor = Crimson100,
+                        contentColor = Crimson600
+                    )
+                }
+                Text(
+                    text = if (isNewerAvailable) {
+                        "নতুন ভার্সন v${config.latestVersionName} প্রস্তুত!"
+                    } else {
+                        "অ্যাপ আপডেট ও ইনস্টলেশন"
+                    },
+                    style = MaterialTheme.typography.titleLarge
+                )
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = Gold50,
+                    border = BorderStroke(1.dp, Gold600.copy(alpha = 0.35f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column {
+                            Text(
+                                "বর্তমান ভার্সন",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                "v${BuildConfig.VERSION_NAME} (কোড ${PrizeMatcher.toBengaliDigits(BuildConfig.VERSION_CODE.toString())})",
+                                style = MaterialTheme.typography.titleSmall
+                            )
+                        }
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text(
+                                "লেটেস্ট ভার্সন",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Gold700
+                            )
+                            Text(
+                                "v${config.latestVersionName} (কোড ${PrizeMatcher.toBengaliDigits(config.latestVersionCode.toString())})",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = Emerald900
+                            )
+                        }
+                    }
+                }
+
+                Text(
+                    text = config.updateNotes.ifBlank {
+                        "উন্নত পারফরম্যান্স, সর্বশেষ ফিচার ও বাগ ফিক্স পেতে নতুন ভার্সনটি ইনস্টল করুন।"
+                    },
+                    style = MaterialTheme.typography.bodyMedium
+                )
+
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = Emerald50,
+                    border = BorderStroke(1.dp, Emerald800.copy(alpha = 0.25f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Info,
+                            contentDescription = null,
+                            tint = Emerald800,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = if (hasValidUrl) {
+                                "নিচের বাটনে ট্যাপ করলে ব্রাউজার থেকে লেটেস্ট ভার্সন (APK/স্টোর) ডাউনলোড হবে। ডাউনলোড শেষে ফাইলটিতে ট্যাপ করে Install করুন — আপনার সেভ করা বন্ডগুলো সুরক্ষিত থাকবে।"
+                            } else {
+                                "এডমিন এখনো ডাউনলোড লিংক যুক্ত করেননি। কিছুক্ষণ পর আবার চেক করুন।"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Emerald900
+                        )
+                    }
+                }
+
+                if (hasValidUrl) {
+                    OutlinedButton(
+                        onClick = { copyToClipboard(context, "আপডেট লিংক", config.updateUrl.trim()) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("copy_update_url_button")
+                    ) {
+                        Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("ডাউনলোড লিংক কপি করুন")
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    if (hasValidUrl) {
+                        val launched = openExternalHttpsUrl(context, config.updateUrl)
+                        if (!launched) {
+                            onLaunchFailed("লিংক খোলা যায়নি, লিংকটি কপি করে ব্রাউজারে পেস্ট করুন।")
+                        } else {
+                            onDismiss()
+                        }
+                    } else {
+                        onLaunchFailed("আপডেট ডাউনলোড লিংক এখনো সেট করা হয়নি।")
+                        onDismiss()
+                    }
+                },
+                enabled = hasValidUrl,
+                modifier = Modifier
+                    .height(48.dp)
+                    .testTag("download_install_update_button")
+            ) {
+                Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("ডাউনলোড ও ইনস্টল করুন")
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier
+                    .height(48.dp)
+                    .testTag("dismiss_update_dialog_button")
+            ) {
+                Text(if (config.forceUpdate) "পরে দেখুন" else "বন্ধ করুন")
+            }
+        }
+    )
 }
 
 @Composable

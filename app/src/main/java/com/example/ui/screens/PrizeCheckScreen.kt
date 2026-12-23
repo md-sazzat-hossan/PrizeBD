@@ -95,6 +95,7 @@ fun PrizeCheckScreen(
     onAuthSuccess: () -> Unit,
     onAuthError: (String) -> Unit,
     onOpenVault: () -> Unit,
+    onOpenUpdateDialog: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val draws = (drawsState as? UiState.Success)?.data.orEmpty()
@@ -111,7 +112,8 @@ fun PrizeCheckScreen(
             item {
                 UpdateBannerCard(
                     config = publicConfig,
-                    currentVersionCode = BuildConfig.VERSION_CODE.toLong()
+                    currentVersionCode = BuildConfig.VERSION_CODE.toLong(),
+                    onOpenUpdateDialog = onOpenUpdateDialog
                 )
             }
         }

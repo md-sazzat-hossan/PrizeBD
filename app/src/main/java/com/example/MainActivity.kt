@@ -63,6 +63,7 @@ import com.example.data.PrizeBondRepository
 import com.example.ui.AdminViewModel
 import com.example.ui.AppViewModel
 import com.example.ui.UserVaultViewModel
+import com.example.ui.components.AppUpdateDialog
 import com.example.ui.screens.AdminPanelScreen
 import com.example.ui.screens.BondVaultScreen
 import com.example.ui.screens.DrawsAndPortalScreen
@@ -150,6 +151,20 @@ private fun PrizeBondAppRoot(repository: PrizeBondRepository) {
     val selectedDrawFilter by appViewModel.selectedDrawFilter.collectAsStateWithLifecycle()
     val checkResult by appViewModel.checkResult.collectAsStateWithLifecycle()
     val appMessage by appViewModel.statusMessage.collectAsStateWithLifecycle()
+    val isCheckingUpdate by appViewModel.isCheckingUpdate.collectAsStateWithLifecycle()
+    val updateDialogConfig by appViewModel.updateDialogConfig.collectAsStateWithLifecycle()
+    var hasAutoShownForceUpdate by remember { mutableStateOf(false) }
+
+    LaunchedEffect(publicConfig.latestVersionCode, publicConfig.forceUpdate) {
+        if (
+            !hasAutoShownForceUpdate &&
+            publicConfig.forceUpdate &&
+            publicConfig.latestVersionCode > BuildConfig.VERSION_CODE.toLong()
+        ) {
+            hasAutoShownForceUpdate = true
+            appViewModel.openUpdateDialog(publicConfig)
+        }
+    }
 
     LaunchedEffect(appMessage) {
         appMessage?.let {
@@ -299,7 +314,8 @@ private fun PrizeBondAppRoot(repository: PrizeBondRepository) {
                                     appViewModel.showMessage("সফলভাবে Google সাইন-ইন হয়েছে!")
                                 },
                                 onAuthError = { msg -> appViewModel.showMessage(msg) },
-                                onOpenVault = { selectedTab = 1 }
+                                onOpenVault = { selectedTab = 1 },
+                                onOpenUpdateDialog = { appViewModel.openUpdateDialog(publicConfig) }
                             )
 
                             1 -> if (currentUser == null || vaultViewModel == null || bondsState == null) {
@@ -344,6 +360,8 @@ private fun PrizeBondAppRoot(repository: PrizeBondRepository) {
 
                             3 -> DrawsAndPortalScreen(
                                 drawsState = drawsState,
+                                publicConfig = publicConfig,
+                                isCheckingUpdate = isCheckingUpdate,
                                 userEmail = currentUser?.email,
                                 userName = profile?.displayName ?: currentUser?.displayName,
                                 isAdmin = isAdmin,
@@ -363,12 +381,22 @@ private fun PrizeBondAppRoot(repository: PrizeBondRepository) {
                                         }
                                     )
                                 },
-                                onOpenAdminPanel = { showingAdminPanel = true }
+                                onOpenAdminPanel = { showingAdminPanel = true },
+                                onCheckForUpdate = { appViewModel.checkForAppUpdate() },
+                                onOpenUpdateDialog = { appViewModel.openUpdateDialog(publicConfig) }
                             )
                         }
                     }
                 }
             }
+        }
+
+        updateDialogConfig?.let { configToInstall ->
+            AppUpdateDialog(
+                config = configToInstall,
+                onDismiss = appViewModel::dismissUpdateDialog,
+                onLaunchFailed = { msg -> appViewModel.showMessage(msg) }
+            )
         }
     }
 }
