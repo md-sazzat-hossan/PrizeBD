@@ -22,7 +22,7 @@ object GoogleSheetSync {
     const val APPS_SCRIPT_TEMPLATE = """function doPost(e) {
   var sheet = SpreadsheetApp.getActiveSpreadsheet().getActiveSheet();
   if (sheet.getLastRow() === 0) {
-    sheet.appendRow(["Updated", "User ID", "Name", "Email", "Mobile", "Alert Mode", "Payment", "TrxID", "Bond Numbers"]);
+    sheet.appendRow(["Updated", "User ID", "Name", "Email", "Mobile", "Alert Mode", "Paid Expires", "Payment", "TrxID", "Bond Numbers"]);
   }
   var payload = JSON.parse(e.postData.contents);
   var rows = payload.users || [];
@@ -32,7 +32,7 @@ object GoogleSheetSync {
     for (var i = 1; i < data.length; i++) {
       if (data[i][1] === u.userId) { existingRow = i + 1; break; }
     }
-    var values = [new Date().toISOString(), u.userId, u.name, u.email, u.phone, u.alertMode, u.paymentMethod, u.trxId, u.bondNumbers];
+    var values = [new Date().toISOString(), u.userId, u.name, u.email, u.phone, u.alertMode, u.paidExpiresAt || "", u.paymentMethod, u.trxId, u.bondNumbers];
     if (existingRow > 0) {
       sheet.getRange(existingRow, 1, 1, values.length).setValues([values]);
     } else {
@@ -61,6 +61,7 @@ object GoogleSheetSync {
                         put("email", row.email)
                         put("phone", row.phone)
                         put("alertMode", row.alertMode)
+                        put("paidExpiresAt", row.paidExpiresAt)
                         put("paymentMethod", row.paymentMethod)
                         put("trxId", row.trxId)
                         put("bondNumbers", row.bondNumbers)
@@ -86,7 +87,7 @@ object GoogleSheetSync {
 
     fun buildCsv(rows: List<SheetExportRow>): String {
         val sb = StringBuilder("\uFEFF")
-        sb.appendLine("User ID,Name,Email,Mobile,Alert Mode,Payment,TrxID,Bond Count,Bond Numbers")
+        sb.appendLine("User ID,Name,Email,Mobile,Alert Mode,Paid Expires,Payment,TrxID,Bond Count,Bond Numbers")
         rows.forEach { row ->
             sb.appendLine(
                 listOf(
@@ -95,6 +96,7 @@ object GoogleSheetSync {
                     row.email,
                     row.phone,
                     row.alertMode,
+                    row.paidExpiresAt,
                     row.paymentMethod,
                     row.trxId,
                     row.bondCount.toString(),
@@ -117,6 +119,7 @@ data class SheetExportRow(
     val email: String,
     val phone: String,
     val alertMode: String,
+    val paidExpiresAt: String,
     val paymentMethod: String,
     val trxId: String,
     val bondCount: Long,

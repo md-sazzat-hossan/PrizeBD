@@ -163,10 +163,17 @@ test("User profiles & saved bonds: strict PII isolation and no self-upgraded PAI
     })
   );
 
-  // User cannot self-assign PAID_ACTIVE
+  // User cannot self-assign PAID_ACTIVE or spoof paidExpiresAt
+  const oneYearLater = new Date(Date.now() + 365 * 24 * 60 * 60 * 1000);
   await assertFails(
     aliceDb.collection("users").doc(ALICE_UID).update({
       alertMode: "PAID_ACTIVE",
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      paidExpiresAt: oneYearLater,
       updatedAt: new Date(Date.now() - 1000),
     })
   );
@@ -186,13 +193,25 @@ test("User profiles & saved bonds: strict PII isolation and no self-upgraded PAI
   await assertFails(bobDb.collection("users").doc(ALICE_UID).get());
   await assertFails(bobDb.collection("users").get());
 
-  // Admin can list users and upgrade to PAID_ACTIVE
+  // Admin can list users and upgrade to PAID_ACTIVE with 1-year paidExpiresAt
   const adminDb = adminContext().firestore();
   await assertSucceeds(adminDb.collection("users").get());
   await assertSucceeds(
     adminDb.collection("users").doc(ALICE_UID).update({
       alertMode: "PAID_ACTIVE",
+      paidExpiresAt: oneYearLater,
       updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // After 1 year (or when renewing), PAID_ACTIVE user can submit PAID_PENDING renewal without touching paidExpiresAt
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      alertMode: "PAID_PENDING",
+      paymentMethod: "ROCKET",
+      paymentTrxId: "RKT2026RENEW",
+      paymentAmount: 20,
+      updatedAt: new Date(Date.now() - 200),
     })
   );
 

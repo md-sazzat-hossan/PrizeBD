@@ -175,6 +175,9 @@ fun BondVaultScreen(
     }
 
     val currentMode = AlertMode.fromRaw(profile?.alertMode ?: AlertMode.FREE.name)
+    val isPaidActive = profile?.isPaidCurrentlyActive() == true
+    val isPaidExpired = profile?.isPaidExpired() == true
+    val remainingDays = profile?.remainingPaidDays() ?: 0L
     val bonds = (bondsState as? UiState.Success)?.data.orEmpty()
     val winningSet = matches.map { it.bondNumber }.toSet()
 
@@ -228,20 +231,23 @@ fun BondVaultScreen(
                                 style = MaterialTheme.typography.titleLarge
                             )
                             StatusPill(
-                                text = when (currentMode) {
-                                    AlertMode.FREE -> "ফ্রি মোড"
-                                    AlertMode.PAID_PENDING -> "যাচাইধীন"
-                                    AlertMode.PAID_ACTIVE -> "পেইড সক্রিয়"
+                                text = when {
+                                    currentMode == AlertMode.FREE -> "ফ্রি মোড"
+                                    currentMode == AlertMode.PAID_PENDING -> "যাচাইধীন"
+                                    isPaidExpired -> "মেয়াদ শেষ"
+                                    else -> "পেইড সক্রিয়"
                                 },
-                                containerColor = when (currentMode) {
-                                    AlertMode.FREE -> Emerald100
-                                    AlertMode.PAID_PENDING -> Gold100
-                                    AlertMode.PAID_ACTIVE -> Gold600
+                                containerColor = when {
+                                    currentMode == AlertMode.FREE -> Emerald100
+                                    currentMode == AlertMode.PAID_PENDING -> Gold100
+                                    isPaidExpired -> Crimson100
+                                    else -> Gold600
                                 },
-                                contentColor = when (currentMode) {
-                                    AlertMode.FREE -> Emerald900
-                                    AlertMode.PAID_PENDING -> Gold700
-                                    AlertMode.PAID_ACTIVE -> Color.White
+                                contentColor = when {
+                                    currentMode == AlertMode.FREE -> Emerald900
+                                    currentMode == AlertMode.PAID_PENDING -> Gold700
+                                    isPaidExpired -> Crimson600
+                                    else -> Color.White
                                 }
                             )
                         }
@@ -253,7 +259,7 @@ fun BondVaultScreen(
                             Surface(
                                 onClick = { showPaidForm = false },
                                 shape = RoundedCornerShape(14.dp),
-                                color = if (!showPaidForm && currentMode != AlertMode.PAID_ACTIVE) Emerald50 else MaterialTheme.colorScheme.surfaceVariant,
+                                color = if (!showPaidForm && !isPaidActive) Emerald50 else MaterialTheme.colorScheme.surfaceVariant,
                                 border = BorderStroke(
                                     1.dp,
                                     if (!showPaidForm) Emerald800 else MaterialTheme.colorScheme.outlineVariant
@@ -275,10 +281,18 @@ fun BondVaultScreen(
                             Surface(
                                 onClick = { showPaidForm = !showPaidForm },
                                 shape = RoundedCornerShape(14.dp),
-                                color = if (showPaidForm || currentMode == AlertMode.PAID_ACTIVE) Gold50 else MaterialTheme.colorScheme.surfaceVariant,
+                                color = when {
+                                    isPaidExpired -> Crimson100.copy(alpha = 0.45f)
+                                    showPaidForm || isPaidActive -> Gold50
+                                    else -> MaterialTheme.colorScheme.surfaceVariant
+                                },
                                 border = BorderStroke(
                                     1.dp,
-                                    if (showPaidForm || currentMode == AlertMode.PAID_ACTIVE) Gold600 else MaterialTheme.colorScheme.outlineVariant
+                                    when {
+                                        isPaidExpired -> Crimson600
+                                        showPaidForm || isPaidActive -> Gold600
+                                        else -> MaterialTheme.colorScheme.outlineVariant
+                                    }
                                 ),
                                 modifier = Modifier
                                     .weight(1f)
@@ -288,13 +302,95 @@ fun BondVaultScreen(
                                     modifier = Modifier.padding(12.dp),
                                     verticalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
-                                    Icon(Icons.Rounded.PhoneInTalk, contentDescription = null, tint = Gold700, modifier = Modifier.size(20.dp))
-                                    Text(
-                                        "পেইড মোড (৳${PrizeMatcher.toBengaliDigits(publicConfig.paidModeFee.toString())})",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = Gold700
+                                    Icon(
+                                        Icons.Rounded.PhoneInTalk,
+                                        contentDescription = null,
+                                        tint = if (isPaidExpired) Crimson600 else Gold700,
+                                        modifier = Modifier.size(20.dp)
                                     )
-                                    Text("ইমেইল, পুশ, SMS ও ফোন কল", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(
+                                        "পেইড মোড (১ বছর • ৳${PrizeMatcher.toBengaliDigits(publicConfig.paidModeFee.toString())})",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = if (isPaidExpired) Crimson600 else Gold700
+                                    )
+                                    Text(
+                                        "ইমেইল, পুশ, SMS ও ফোন কল • ১ বছর মেয়াদ",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+
+                        if (currentMode == AlertMode.PAID_ACTIVE) {
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = if (isPaidExpired) Crimson100.copy(alpha = 0.5f) else Gold50,
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (isPaidExpired) Crimson600.copy(alpha = 0.6f) else Gold600.copy(alpha = 0.45f)
+                                ),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        text = if (isPaidExpired) {
+                                            "১ বছরের পেইড মোড মেয়াদ শেষ হয়েছে"
+                                        } else {
+                                            "পেইড মোড সক্রিয় রয়েছে (১ বছর মেয়াদ)"
+                                        },
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = if (isPaidExpired) Crimson600 else Gold700
+                                    )
+                                    Text(
+                                        text = if (isPaidExpired) {
+                                            "মেয়াদ শেষের তারিখ: ${PrizeMatcher.formatExpiryDateBn(profile?.paidExpiresAt)}। SMS ও ফোন কল অ্যালার্ট পুনরায় চালু করতে ৳${PrizeMatcher.toBengaliDigits(publicConfig.paidModeFee.toString())} পেমেন্ট করে রিনিউ করুন।"
+                                        } else if (profile?.paidExpiresAt != null) {
+                                            "মেয়াদ শেষ: ${PrizeMatcher.formatExpiryDateBn(profile.paidExpiresAt)} (${PrizeMatcher.toBengaliDigits(remainingDays.toString())} দিন বাকি)"
+                                        } else {
+                                            "SMS ও ফোন কল অ্যালার্ট ১ বছরের জন্য সক্রিয় রয়েছে।"
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    if (isPaidExpired) {
+                                        Button(
+                                            onClick = { showPaidForm = !showPaidForm },
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(48.dp)
+                                                .testTag("renew_paid_mode_button"),
+                                            shape = RoundedCornerShape(12.dp)
+                                        ) {
+                                            Text(
+                                                if (showPaidForm) {
+                                                    "ফর্ম লুকান"
+                                                } else {
+                                                    "৳${PrizeMatcher.toBengaliDigits(publicConfig.paidModeFee.toString())} দিয়ে ১ বছর রিনিউ করুন"
+                                                }
+                                            )
+                                        }
+                                    } else {
+                                        OutlinedButton(
+                                            onClick = { showPaidForm = !showPaidForm },
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(48.dp)
+                                                .testTag("extend_paid_mode_button"),
+                                            shape = RoundedCornerShape(12.dp)
+                                        ) {
+                                            Text(
+                                                if (showPaidForm) {
+                                                    "ফর্ম লুকান"
+                                                } else {
+                                                    "মেয়াদ আরও ১ বছর বাড়ান (৳${PrizeMatcher.toBengaliDigits(publicConfig.paidModeFee.toString())})"
+                                                }
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -329,8 +425,8 @@ fun BondVaultScreen(
                             }
                         }
 
-                        // Paid Mode Form (bKash / Rocket 20 BDT advance)
-                        AnimatedVisibility(visible = showPaidForm && currentMode != AlertMode.PAID_ACTIVE) {
+                        // Paid Mode Form (bKash / Rocket 20 BDT advance for 1 year or renewal)
+                        AnimatedVisibility(visible = showPaidForm) {
                             Surface(
                                 shape = RoundedCornerShape(16.dp),
                                 color = Gold50,
@@ -342,7 +438,11 @@ fun BondVaultScreen(
                                     verticalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
                                     Text(
-                                        text = "SMS ও ফোন কল অ্যালার্ট চালু করতে ৳${PrizeMatcher.toBengaliDigits(publicConfig.paidModeFee.toString())} অগ্রিম পাঠান:",
+                                        text = if (currentMode == AlertMode.PAID_ACTIVE) {
+                                            "পেইড মোড আরও ১ বছর রিনিউ করতে ৳${PrizeMatcher.toBengaliDigits(publicConfig.paidModeFee.toString())} অগ্রিম পাঠান:"
+                                        } else {
+                                            "১ বছরের জন্য SMS ও ফোন কল অ্যালার্ট চালু করতে ৳${PrizeMatcher.toBengaliDigits(publicConfig.paidModeFee.toString())} অগ্রিম পাঠান:"
+                                        },
                                         style = MaterialTheme.typography.titleSmall,
                                         color = Color(0xFF451A03)
                                     )
@@ -433,7 +533,13 @@ fun BondVaultScreen(
                                             .testTag("submit_paid_mode_button"),
                                         shape = RoundedCornerShape(12.dp)
                                     ) {
-                                        Text("পেইড মোড অনুরোধ জমা দিন")
+                                        Text(
+                                            if (currentMode == AlertMode.PAID_ACTIVE) {
+                                                "১ বছর রিনিউ অনুরোধ জমা দিন"
+                                            } else {
+                                                "পেইড মোড অনুরোধ জমা দিন"
+                                            }
+                                        )
                                     }
                                 }
                             }

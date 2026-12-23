@@ -283,7 +283,7 @@ fun AdminPanelScreen(
                                         ) {
                                             Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(18.dp))
                                             Spacer(modifier = Modifier.width(4.dp))
-                                            Text("অনুমোদন")
+                                            Text("অনুমোদন (১ বছর)")
                                         }
                                         OutlinedButton(
                                             onClick = { adminViewModel.reviewPaidRequest(req, false) },
@@ -555,6 +555,7 @@ private fun AdminUsersAndSheetTab(
         }
         items(users, key = { it.userId }) { user ->
             val mode = AlertMode.fromRaw(user.alertMode)
+            val isExpired = user.isPaidExpired()
             Surface(
                 shape = RoundedCornerShape(14.dp),
                 color = MaterialTheme.colorScheme.surface,
@@ -569,13 +570,22 @@ private fun AdminUsersAndSheetTab(
                     ) {
                         Text(user.displayName, style = MaterialTheme.typography.titleSmall)
                         StatusPill(
-                            text = when (mode) {
-                                AlertMode.FREE -> "ফ্রি"
-                                AlertMode.PAID_PENDING -> "পেইড পেন্ডিং"
-                                AlertMode.PAID_ACTIVE -> "পেইড সক্রিয়"
+                            text = when {
+                                mode == AlertMode.FREE -> "ফ্রি"
+                                mode == AlertMode.PAID_PENDING -> "পেইড পেন্ডিং"
+                                isExpired -> "মেয়াদ শেষ"
+                                else -> "পেইড সক্রিয়"
                             },
-                            containerColor = if (mode == AlertMode.PAID_ACTIVE) Gold100 else Emerald100,
-                            contentColor = if (mode == AlertMode.PAID_ACTIVE) Gold700 else Emerald900
+                            containerColor = when {
+                                isExpired -> Crimson100
+                                mode == AlertMode.PAID_ACTIVE -> Gold100
+                                else -> Emerald100
+                            },
+                            contentColor = when {
+                                isExpired -> Crimson600
+                                mode == AlertMode.PAID_ACTIVE -> Gold700
+                                else -> Emerald900
+                            }
                         )
                     }
                     Text(user.email, style = MaterialTheme.typography.bodySmall)
@@ -584,6 +594,18 @@ private fun AdminUsersAndSheetTab(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    if (user.paidExpiresAt != null) {
+                        val expiryText = PrizeMatcher.formatExpiryDateBn(user.paidExpiresAt)
+                        Text(
+                            text = if (isExpired) {
+                                "পেইড মেয়াদ শেষ: $expiryText (রিনিউ প্রয়োজন)"
+                            } else {
+                                "পেইড মেয়াদ: $expiryText (${PrizeMatcher.toBengaliDigits(user.remainingPaidDays().toString())} দিন বাকি)"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (isExpired) Crimson600 else Gold700
+                        )
+                    }
                 }
             }
         }
@@ -622,7 +644,7 @@ private fun AdminSettingsTab(
                     Text("পেমেন্ট ও ঘোষণা", style = MaterialTheme.typography.titleMedium)
                     OutlinedTextField(bkash, { bkash = it }, label = { Text("পার্সোনাল বিকাশ নাম্বার") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(rocket, { rocket = it }, label = { Text("পার্সোনাল রকেট নাম্বার") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(fee, { fee = it }, label = { Text("পেইড মোড ফি (টাকা)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(fee, { fee = it }, label = { Text("পেইড মোড ফি (১ বছরের জন্য টাকা)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(announcement, { announcement = it }, label = { Text("হোম স্ক্রিন ঘোষণা") }, modifier = Modifier.fillMaxWidth())
                 }
             }

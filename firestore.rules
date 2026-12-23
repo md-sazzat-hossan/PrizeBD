@@ -54,6 +54,7 @@ service cloud.firestore {
              (!('paymentTrxId' in data) || isBoundedString(data.paymentTrxId, 0, 50)) &&
              (!('paymentAmount' in data) || (data.paymentAmount is int && data.paymentAmount >= 0 && data.paymentAmount <= 100000)) &&
              (!('bondCount' in data) || (data.bondCount is int && data.bondCount >= 0 && data.bondCount <= 10000)) &&
+             (!('paidExpiresAt' in data) || data.paidExpiresAt == null || data.paidExpiresAt is timestamp) &&
              isValidTimestamp(data.createdAt) &&
              isValidTimestamp(data.updatedAt);
     }

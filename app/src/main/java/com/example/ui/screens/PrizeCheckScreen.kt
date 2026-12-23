@@ -447,7 +447,7 @@ fun PrizeCheckScreen(
                         )
                         BenefitLine(
                             icon = Icons.Rounded.PhoneInTalk,
-                            text = "পেইড মোড (৳${PrizeMatcher.toBengaliDigits(publicConfig.paidModeFee.toString())}): SMS ও ফোন কলের মাধ্যমে সরাসরি জানানো"
+                            text = "পেইড মোড (৳${PrizeMatcher.toBengaliDigits(publicConfig.paidModeFee.toString())} / ১ বছর): SMS ও ফোন কলের মাধ্যমে সরাসরি জানানো"
                         )
                         GoogleSignInButton(
                             onAuthSuccess = onAuthSuccess,

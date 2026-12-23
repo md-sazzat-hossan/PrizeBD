@@ -14,6 +14,7 @@
         "paymentTrxId": { "type": "string", "description": "bKash or Rocket transaction ID for Paid Mode." },
         "paymentAmount": { "type": "integer", "description": "Amount paid in BDT." },
         "bondCount": { "type": "integer", "description": "Total saved prize bond numbers." },
+        "paidExpiresAt": { "type": "string", "format": "date-time", "description": "1-year Paid Mode expiration timestamp set by Admin." },
         "createdAt": { "type": "string", "format": "date-time", "description": "Written using FieldValue.serverTimestamp()." },
         "updatedAt": { "type": "string", "format": "date-time", "description": "Written using FieldValue.serverTimestamp()." }
       },

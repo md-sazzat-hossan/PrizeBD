@@ -10,8 +10,8 @@ const val ADMIN_EMAIL = "sazzzzzzzat@gmail.com"
 
 enum class AlertMode(val labelBn: String) {
     FREE("ফ্রি মোড (ইমেইল ও পুশ)"),
-    PAID_PENDING("পেইড যাচাইধীন (৳২০)"),
-    PAID_ACTIVE("পেইড সক্রিয় (ইমেইল, পুশ, SMS ও কল)");
+    PAID_PENDING("পেইড যাচাইধীন (৳২০ / ১ বছর)"),
+    PAID_ACTIVE("পেইড সক্রিয় (১ বছর • SMS ও কল)");
 
     companion object {
         fun fromRaw(raw: String): AlertMode =
@@ -64,9 +64,29 @@ data class UserProfile(
     val paymentTrxId: String = "",
     val paymentAmount: Long = 0L,
     val bondCount: Long = 0L,
+    val paidExpiresAt: Timestamp? = null,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
-)
+) {
+    fun isPaidCurrentlyActive(nowMillis: Long = System.currentTimeMillis()): Boolean {
+        if (alertMode != AlertMode.PAID_ACTIVE.name) return false
+        val expiryMillis = paidExpiresAt?.toDate()?.time ?: return true
+        return expiryMillis > nowMillis
+    }
+
+    fun isPaidExpired(nowMillis: Long = System.currentTimeMillis()): Boolean {
+        if (alertMode != AlertMode.PAID_ACTIVE.name) return false
+        val expiryMillis = paidExpiresAt?.toDate()?.time ?: return false
+        return expiryMillis <= nowMillis
+    }
+
+    fun remainingPaidDays(nowMillis: Long = System.currentTimeMillis()): Long {
+        val expiryMillis = paidExpiresAt?.toDate()?.time ?: return 0L
+        val diff = expiryMillis - nowMillis
+        if (diff <= 0L) return 0L
+        return (diff + 86_399_999L) / 86_400_000L
+    }
+}
 
 @Keep
 @IgnoreExtraProperties

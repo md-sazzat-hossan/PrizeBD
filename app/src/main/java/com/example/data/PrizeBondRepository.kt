@@ -3,6 +3,7 @@ package com.example.data
 import android.content.Context
 import com.example.R
 import com.google.firebase.Firebase
+import com.google.firebase.Timestamp
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
@@ -17,6 +18,7 @@ import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
+import java.util.Date
 
 class PrizeBondRepository(private val db: FirebaseFirestore) {
 
@@ -686,6 +688,16 @@ class PrizeBondRepository(private val db: FirebaseFirestore) {
             requireUserId()
             val newStatus = if (approve) RequestStatus.APPROVED.name else RequestStatus.REJECTED.name
             val newMode = if (approve) AlertMode.PAID_ACTIVE.name else AlertMode.FREE.name
+            val userRef = db.collection("users").document(request.userId)
+            val newExpiry = if (approve) {
+                val existingUser = userRef.get().await().toObject(UserProfile::class.java)
+                val nowMillis = System.currentTimeMillis()
+                val existingExpiryMillis = existingUser?.paidExpiresAt?.toDate()?.time ?: 0L
+                val baseMillis = maxOf(nowMillis, existingExpiryMillis)
+                Timestamp(Date(baseMillis + PrizeMatcher.PAID_VALIDITY_MILLIS))
+            } else {
+                null
+            }
             db.collection("paid_requests").document(request.id).update(
                 mapOf(
                     "status" to newStatus,
@@ -693,17 +705,19 @@ class PrizeBondRepository(private val db: FirebaseFirestore) {
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             ).await()
-            db.collection("users").document(request.userId).update(
-                mapOf(
-                    "alertMode" to newMode,
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            ).await()
+            val userUpdates = mutableMapOf<String, Any>(
+                "alertMode" to newMode,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            if (newExpiry != null) {
+                userUpdates["paidExpiresAt"] = newExpiry
+            }
+            userRef.update(userUpdates).await()
             addNotification(
                 targetUid = request.userId,
-                title = if (approve) "পেইড অ্যালার্ট সক্রিয় হয়েছে!" else "পেইড রিকোয়েস্ট বাতিল হয়েছে",
-                message = if (approve) {
-                    "আপনার ${request.phone} নাম্বারে এখন ইমেইল ও পুশ নোটিফিকেশনের পাশাপাশি SMS ও ফোন কলের মাধ্যমেও পুরস্কার জানানো হবে।"
+                title = if (approve) "পেইড অ্যালার্ট ১ বছরের জন্য সক্রিয় হয়েছে!" else "পেইড রিকোয়েস্ট বাতিল হয়েছে",
+                message = if (approve && newExpiry != null) {
+                    "আপনার ${request.phone} নাম্বারে ১ বছরের জন্য (মেয়াদ: ${PrizeMatcher.formatExpiryDateBn(newExpiry)}) ইমেইল ও পুশের পাশাপাশি SMS ও ফোন কলের মাধ্যমে পুরস্কার জানানো হবে। মেয়াদ শেষে পুনরায় ৳২০ দিয়ে রিনিউ করা যাবে।"
                 } else {
                     "আপনার ${request.trxId} ট্রানজেকশনটি যাচাই করা যায়নি। ${adminNote.ifBlank { "অনুগ্রহ করে পুনরায় সঠিক তথ্য দিন।" }}"
                 },
@@ -768,6 +782,12 @@ class PrizeBondRepository(private val db: FirebaseFirestore) {
         }
     }
 
+    private fun formatSheetAlertMode(profile: UserProfile): String =
+        if (profile.isPaidExpired()) "PAID_EXPIRED" else profile.alertMode
+
+    private fun formatSheetExpiry(profile: UserProfile): String =
+        PrizeMatcher.formatExpiryDateBn(profile.paidExpiresAt)
+
     suspend fun buildSheetExportRows(users: List<UserProfile>): Result<List<SheetExportRow>> {
         return try {
             requireUserId()
@@ -783,7 +803,8 @@ class PrizeBondRepository(private val db: FirebaseFirestore) {
                     name = profile.displayName,
                     email = profile.email,
                     phone = profile.phone,
-                    alertMode = profile.alertMode,
+                    alertMode = formatSheetAlertMode(profile),
+                    paidExpiresAt = formatSheetExpiry(profile),
                     paymentMethod = profile.paymentMethod,
                     trxId = profile.paymentTrxId,
                     bondCount = bondsSnap.size().toLong(),
@@ -817,7 +838,8 @@ class PrizeBondRepository(private val db: FirebaseFirestore) {
                         name = profile.displayName,
                         email = profile.email,
                         phone = profile.phone,
-                        alertMode = profile.alertMode,
+                        alertMode = formatSheetAlertMode(profile),
+                        paidExpiresAt = formatSheetExpiry(profile),
                         paymentMethod = profile.paymentMethod,
                         trxId = profile.paymentTrxId,
                         bondCount = bondsSnap.size().toLong(),

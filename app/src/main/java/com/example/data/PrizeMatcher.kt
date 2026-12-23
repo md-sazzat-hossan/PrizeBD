@@ -1,11 +1,20 @@
 package com.example.data
 
+import com.google.firebase.Timestamp
 import java.text.NumberFormat
+import java.util.Calendar
 import java.util.Locale
 
 object PrizeMatcher {
+    const val PAID_VALIDITY_DAYS = 365L
+    const val PAID_VALIDITY_MILLIS = PAID_VALIDITY_DAYS * 24L * 60L * 60L * 1000L
+
     private val bnDigits = charArrayOf('০', '১', '২', '৩', '৪', '৫', '৬', '৭', '৮', '৯')
     private val enDigits = charArrayOf('0', '1', '2', '3', '4', '5', '6', '7', '8', '9')
+    private val bnMonths = arrayOf(
+        "জানুয়ারি", "ফেব্রুয়ারি", "মার্চ", "এপ্রিল", "মে", "জুন",
+        "জুলাই", "আগস্ট", "সেপ্টেম্বর", "অক্টোবর", "নভেম্বর", "ডিসেম্বর"
+    )
 
     fun toEnglishDigits(input: String): String {
         val sb = StringBuilder(input.length)
@@ -100,6 +109,15 @@ object PrizeMatcher {
         val formatter = NumberFormat.getNumberInstance(Locale.US)
         val formatted = formatter.format(amount)
         return "৳ ${toBengaliDigits(formatted)}"
+    }
+
+    fun formatExpiryDateBn(timestamp: Timestamp?): String {
+        val date = timestamp?.toDate() ?: return ""
+        val cal = Calendar.getInstance().apply { time = date }
+        val day = toBengaliDigits(cal.get(Calendar.DAY_OF_MONTH).toString())
+        val month = bnMonths.getOrElse(cal.get(Calendar.MONTH)) { "" }
+        val year = toBengaliDigits(cal.get(Calendar.YEAR).toString())
+        return "$day $month $year"
     }
 
     /**
