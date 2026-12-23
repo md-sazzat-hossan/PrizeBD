@@ -366,7 +366,7 @@ private fun MarketplaceBondCard(
                 ) {
                     Icon(Icons.Rounded.ContactPhone, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("স্বত্বাধিকারীর সাথে যোগাযোগ")
+                    Text("যোগাযোগ করুন")
                 }
 
                 if (isOwner) {

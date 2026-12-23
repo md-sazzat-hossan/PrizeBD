@@ -171,6 +171,29 @@ class AdminViewModel(
         }
     }
 
+    fun deletePaidRequest(req: PaidRequest) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            repository.deletePaidRequest(req.id)
+                .onSuccess { _message.value = "${req.userName}-এর বাতিল পেইড হিস্ট্রি মুছে ফেলা হয়েছে।" }
+                .onFailure { _message.value = it.message ?: "হিস্ট্রি মুছে ফেলা যায়নি" }
+            _isBusy.value = false
+        }
+    }
+
+    fun deleteAllRejectedPaidRequests(rejectedRequests: List<PaidRequest>) {
+        if (rejectedRequests.isEmpty()) return
+        viewModelScope.launch {
+            _isBusy.value = true
+            repository.deleteAllRejectedPaidRequests(rejectedRequests.map { it.id })
+                .onSuccess { count ->
+                    _message.value = "${PrizeMatcher.toBengaliDigits(count.toString())} টি বাতিল পেইড হিস্ট্রি মুছে ফেলা হয়েছে।"
+                }
+                .onFailure { _message.value = it.message ?: "বাতিল হিস্ট্রি মুছে ফেলা যায়নি" }
+            _isBusy.value = false
+        }
+    }
+
     fun savePublicConfig(config: PublicAppConfig) {
         viewModelScope.launch {
             _isBusy.value = true

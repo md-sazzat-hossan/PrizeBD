@@ -1,5 +1,5 @@
 {
-  "name": "প্রাইজবন্ড চেকার",
+  "name": "PrizeBD",
   "description": "বাংলাদেশ সরকারি প্রাইজবন্ড ফলাফল যাচাই, বন্ড সংরক্ষণ, ফ্রি ও পেইড অ্যালার্ট, বিজয়ী বন্ড কেনাবেচা এবং এডমিন প্যানেল অ্যাপ।",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]

@@ -766,6 +766,42 @@ class PrizeBondRepository(private val db: FirebaseFirestore) {
         }
     }
 
+    suspend fun deletePaidRequest(requestId: String): Result<Unit> {
+        val path = "paid_requests/$requestId"
+        return try {
+            requireUserId()
+            db.collection("paid_requests").document(requestId).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteAllRejectedPaidRequests(rejectedIds: List<String>): Result<Int> {
+        if (rejectedIds.isEmpty()) return Result.success(0)
+        return try {
+            requireUserId()
+            var deleted = 0
+            rejectedIds.chunked(450).forEach { chunk ->
+                val batch = db.batch()
+                chunk.forEach { id ->
+                    batch.delete(db.collection("paid_requests").document(id))
+                }
+                batch.commit().await()
+                deleted += chunk.size
+            }
+            Result.success(deleted)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, "paid_requests")
+            Result.failure(e)
+        }
+    }
+
     suspend fun savePublicConfig(config: PublicAppConfig): Result<Unit> {
         val cleanUpdateUrl = config.updateUrl.trim().take(500)
         if (cleanUpdateUrl.isNotEmpty() && !cleanUpdateUrl.startsWith("https://")) {

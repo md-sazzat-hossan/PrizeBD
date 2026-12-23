@@ -115,6 +115,7 @@ fun AdminPanelScreen(
     var selectedTab by remember { mutableIntStateOf(0) }
     var showAddDrawDialog by remember { mutableStateOf(false) }
     var showScriptDialog by remember { mutableStateOf(false) }
+    var showConfirmDeleteAllRejected by remember { mutableStateOf(false) }
 
     val tabs = listOf("ওভারভিউ", "ড্র", "পেইড (${allRequests.count { it.status == RequestStatus.PENDING.name }})", "ইউজার ও শিট", "সেটিংস")
 
@@ -227,75 +228,130 @@ fun AdminPanelScreen(
                     }
                 }
 
-                2 -> LazyColumn(
-                    contentPadding = PaddingValues(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    if (allRequests.isEmpty()) {
-                        item {
-                            Text(
-                                "কোনো পেইড মোড অনুরোধ নেই।",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+                2 -> {
+                    val rejectedRequests = remember(allRequests) {
+                        allRequests.filter { RequestStatus.fromRaw(it.status) == RequestStatus.REJECTED }
                     }
-                    items(allRequests, key = { it.id }) { req ->
-                        val status = RequestStatus.fromRaw(req.status)
-                        Card(
-                            shape = RoundedCornerShape(16.dp),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
+                    LazyColumn(
+                        contentPadding = PaddingValues(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        if (rejectedRequests.isNotEmpty()) {
+                            item {
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = Crimson100.copy(alpha = 0.7f),
+                                    border = BorderStroke(1.dp, Crimson600.copy(alpha = 0.35f)),
+                                    modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    Text(req.userName, style = MaterialTheme.typography.titleSmall)
-                                    StatusPill(
-                                        text = status.labelBn,
-                                        containerColor = when (status) {
-                                            RequestStatus.APPROVED -> Emerald100
-                                            RequestStatus.PENDING -> Gold100
-                                            RequestStatus.REJECTED -> Crimson100
-                                        },
-                                        contentColor = when (status) {
-                                            RequestStatus.APPROVED -> Emerald900
-                                            RequestStatus.PENDING -> Gold700
-                                            RequestStatus.REJECTED -> Crimson600
-                                        }
-                                    )
-                                }
-                                Text(req.userEmail, style = MaterialTheme.typography.bodySmall)
-                                Text("মোবাইল: ${req.phone} • ${req.paymentMethod} • ৳${req.amount}", style = MaterialTheme.typography.bodySmall)
-                                Text("TrxID: ${req.trxId}", style = BondNumberStyle, color = Emerald900)
-                                if (status == RequestStatus.PENDING) {
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        Button(
-                                            onClick = { adminViewModel.reviewPaidRequest(req, true) },
-                                            enabled = !isBusy,
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .height(48.dp),
-                                            colors = ButtonDefaults.buttonColors(containerColor = Emerald800)
-                                        ) {
-                                            Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(18.dp))
-                                            Spacer(modifier = Modifier.width(4.dp))
-                                            Text("অনুমোদন (১ বছর)")
-                                        }
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "বাতিল পেইড হিস্ট্রি (${PrizeMatcher.toBengaliDigits(rejectedRequests.size.toString())} টি)",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = Crimson600
+                                        )
                                         OutlinedButton(
-                                            onClick = { adminViewModel.reviewPaidRequest(req, false) },
+                                            onClick = { showConfirmDeleteAllRejected = true },
                                             enabled = !isBusy,
                                             modifier = Modifier
-                                                .weight(1f)
                                                 .height(48.dp)
+                                                .testTag("delete_all_rejected_paid_button"),
+                                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Crimson600),
+                                            border = BorderStroke(1.dp, Crimson600.copy(alpha = 0.6f))
                                         ) {
-                                            Icon(Icons.Rounded.Close, contentDescription = null, modifier = Modifier.size(18.dp))
+                                            Icon(Icons.Rounded.DeleteOutline, contentDescription = null, modifier = Modifier.size(18.dp))
                                             Spacer(modifier = Modifier.width(4.dp))
-                                            Text("বাতিল")
+                                            Text("সব বাতিল মুছুন")
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if (allRequests.isEmpty()) {
+                            item {
+                                Text(
+                                    "কোনো পেইড মোড অনুরোধ নেই।",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        items(allRequests, key = { it.id }) { req ->
+                            val status = RequestStatus.fromRaw(req.status)
+                            Card(
+                                shape = RoundedCornerShape(16.dp),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(req.userName, style = MaterialTheme.typography.titleSmall)
+                                        StatusPill(
+                                            text = status.labelBn,
+                                            containerColor = when (status) {
+                                                RequestStatus.APPROVED -> Emerald100
+                                                RequestStatus.PENDING -> Gold100
+                                                RequestStatus.REJECTED -> Crimson100
+                                            },
+                                            contentColor = when (status) {
+                                                RequestStatus.APPROVED -> Emerald900
+                                                RequestStatus.PENDING -> Gold700
+                                                RequestStatus.REJECTED -> Crimson600
+                                            }
+                                        )
+                                    }
+                                    Text(req.userEmail, style = MaterialTheme.typography.bodySmall)
+                                    Text("মোবাইল: ${req.phone} • ${req.paymentMethod} • ৳${req.amount}", style = MaterialTheme.typography.bodySmall)
+                                    Text("TrxID: ${req.trxId}", style = BondNumberStyle, color = Emerald900)
+                                    if (status == RequestStatus.PENDING) {
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Button(
+                                                onClick = { adminViewModel.reviewPaidRequest(req, true) },
+                                                enabled = !isBusy,
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .height(48.dp),
+                                                colors = ButtonDefaults.buttonColors(containerColor = Emerald800)
+                                            ) {
+                                                Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+                                                Spacer(modifier = Modifier.width(4.dp))
+                                                Text("অনুমোদন (১ বছর)")
+                                            }
+                                            OutlinedButton(
+                                                onClick = { adminViewModel.reviewPaidRequest(req, false) },
+                                                enabled = !isBusy,
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .height(48.dp)
+                                            ) {
+                                                Icon(Icons.Rounded.Close, contentDescription = null, modifier = Modifier.size(18.dp))
+                                                Spacer(modifier = Modifier.width(4.dp))
+                                                Text("বাতিল")
+                                            }
+                                        }
+                                    } else if (status == RequestStatus.REJECTED) {
+                                        OutlinedButton(
+                                            onClick = { adminViewModel.deletePaidRequest(req) },
+                                            enabled = !isBusy,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(48.dp)
+                                                .testTag("delete_rejected_paid_${req.id}"),
+                                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Crimson600),
+                                            border = BorderStroke(1.dp, Crimson600.copy(alpha = 0.5f))
+                                        ) {
+                                            Icon(Icons.Rounded.DeleteOutline, contentDescription = null, modifier = Modifier.size(18.dp))
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text("বাতিল হিস্ট্রি ডিলিট করুন")
                                         }
                                     }
                                 }
@@ -386,6 +442,41 @@ fun AdminPanelScreen(
             dismissButton = {
                 TextButton(onClick = { showScriptDialog = false }, modifier = Modifier.height(48.dp)) {
                     Text("বন্ধ করুন")
+                }
+            }
+        )
+    }
+
+    if (showConfirmDeleteAllRejected) {
+        val rejectedRequests = remember(allRequests) {
+            allRequests.filter { RequestStatus.fromRaw(it.status) == RequestStatus.REJECTED }
+        }
+        AlertDialog(
+            onDismissRequest = { showConfirmDeleteAllRejected = false },
+            title = { Text("বাতিল হিস্ট্রি মুছে ফেলবেন?") },
+            text = {
+                Text(
+                    "মোট ${PrizeMatcher.toBengaliDigits(rejectedRequests.size.toString())} টি বাতিল হওয়া পেইড রিকোয়েস্ট স্থায়ীভাবে ডিলিট হয়ে যাবে।"
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showConfirmDeleteAllRejected = false
+                        adminViewModel.deleteAllRejectedPaidRequests(rejectedRequests)
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = Crimson600, contentColor = Color.White),
+                    modifier = Modifier.height(48.dp)
+                ) {
+                    Text("সব ডিলিট করুন")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showConfirmDeleteAllRejected = false },
+                    modifier = Modifier.height(48.dp)
+                ) {
+                    Text("বাতিল")
                 }
             }
         )
