@@ -133,10 +133,9 @@ fun openExternalHttpsUrl(context: Context, url: String): Boolean {
         context.startActivity(intent)
         true
     } catch (_: ActivityNotFoundException) {
-        copyToClipboard(context, "আপডেট লিংক", normalizedUrl)
         Toast.makeText(
             context,
-            "ব্রাউজার পাওয়া যায়নি; আপডেট লিংক কপি করা হয়েছে।",
+            "ডাউনলোড করার জন্য ব্রাউজার পাওয়া যায়নি।",
             Toast.LENGTH_LONG
         ).show()
         false
@@ -402,7 +401,7 @@ fun AppUpdateDialog(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Text(
-                                "v${BuildConfig.VERSION_NAME} (কোড ${PrizeMatcher.toBengaliDigits(BuildConfig.VERSION_CODE.toString())})",
+                                "v${BuildConfig.VERSION_NAME} (কোড ${PrizeMatcher.toBengaliDigits(BuildConfig.DISPLAY_VERSION_CODE.toString())})",
                                 style = MaterialTheme.typography.titleSmall
                             )
                         }
@@ -458,25 +457,6 @@ fun AppUpdateDialog(
                     }
                 }
 
-                if (hasValidUrl) {
-                    OutlinedButton(
-                        onClick = {
-                            copyToClipboard(
-                                context,
-                                "আপডেট লিংক",
-                                normalizeUpdateDownloadUrl(config.updateUrl)
-                            )
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
-                            .testTag("copy_update_url_button")
-                    ) {
-                        Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("ডাউনলোড লিংক কপি করুন")
-                    }
-                }
             }
         },
         confirmButton = {
@@ -485,7 +465,7 @@ fun AppUpdateDialog(
                     if (hasValidUrl) {
                         val launched = openExternalHttpsUrl(context, config.updateUrl)
                         if (!launched) {
-                            onLaunchFailed("লিংক খোলা যায়নি, লিংকটি কপি করে ব্রাউজারে পেস্ট করুন।")
+                            onLaunchFailed("ডাউনলোড লিংক খোলা যায়নি। অনুগ্রহ করে পরে আবার চেষ্টা করুন।")
                         } else {
                             onDismiss()
                         }

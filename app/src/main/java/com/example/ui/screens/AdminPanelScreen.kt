@@ -751,7 +751,7 @@ private fun AdminSettingsTab(
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("অ্যাপ লেটেস্ট ভার্সন ও ইনস্টল সেটিংস", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        text = "বর্তমান ইনস্টলড ভার্সন: v${BuildConfig.VERSION_NAME} (কোড ${PrizeMatcher.toBengaliDigits(BuildConfig.VERSION_CODE.toString())})। ভিজিটরকে নতুন আপডেট দিতে এর চেয়ে বড় Version Code ও ডাউনলোড লিংক দিন।",
+                        text = "বর্তমান ইনস্টলড ভার্সন: v${BuildConfig.VERSION_NAME} (কোড ${PrizeMatcher.toBengaliDigits(BuildConfig.DISPLAY_VERSION_CODE.toString())} • Android বিল্ড ${PrizeMatcher.toBengaliDigits(BuildConfig.VERSION_CODE.toString())})। ভিজিটরকে নতুন আপডেট দিতে এর চেয়ে বড় Android Version Code ও ডাউনলোড লিংক দিন।",
                         style = MaterialTheme.typography.bodySmall,
                         color = Emerald900
                     )

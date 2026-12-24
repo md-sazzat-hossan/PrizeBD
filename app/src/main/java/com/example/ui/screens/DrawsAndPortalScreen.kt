@@ -270,7 +270,7 @@ fun DrawsAndPortalScreen(
                                     style = MaterialTheme.typography.titleMedium
                                 )
                                 Text(
-                                    text = "বর্তমান ভার্সন: v${BuildConfig.VERSION_NAME} (কোড ${PrizeMatcher.toBengaliDigits(BuildConfig.VERSION_CODE.toString())})",
+                                    text = "বর্তমান ভার্সন: v${BuildConfig.VERSION_NAME} (কোড ${PrizeMatcher.toBengaliDigits(BuildConfig.DISPLAY_VERSION_CODE.toString())})",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -443,7 +443,7 @@ fun DrawsAndPortalScreen(
                         Text("পুরস্কার দাবির নিয়ম ও তথ্য", style = MaterialTheme.typography.titleSmall, color = Emerald900)
                     }
                     Text(
-                        text = "• ড্র-এর তারিখ থেকে ২ বছরের মধ্যে বাংলাদেশ ব্যাংক বা তফসিলি ব্যাংকে মূল বন্ড জমা দিয়ে পুরস্কার দাবি করতে হয়।\n• সরকারি নিয়ম অনুযায়ী পুরস্কারের টাকার উপর প্রযোজ্য আয়কর কর্তন করা হয়।\n• অ্যাপ ভার্সন: ${BuildConfig.VERSION_NAME} (কোড ${BuildConfig.VERSION_CODE})",
+                        text = "• ড্র-এর তারিখ থেকে ২ বছরের মধ্যে বাংলাদেশ ব্যাংক বা তফসিলি ব্যাংকে মূল বন্ড জমা দিয়ে পুরস্কার দাবি করতে হয়।\n• সরকারি নিয়ম অনুযায়ী পুরস্কারের টাকার উপর প্রযোজ্য আয়কর কর্তন করা হয়।\n• অ্যাপ ভার্সন: v${BuildConfig.VERSION_NAME} (কোড ${PrizeMatcher.toBengaliDigits(BuildConfig.DISPLAY_VERSION_CODE.toString())})",
                         style = MaterialTheme.typography.bodySmall,
                         color = Emerald900
                     )
