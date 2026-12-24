@@ -139,6 +139,27 @@ test("Admin role & email spoofing guard: verified admin can write draws and sync
       updatedAt: past,
     })
   );
+  await assertSucceeds(
+    adminDb.collection("admin_config").doc("sync").set({
+      sheetWebhookUrl: "https://script.google.com/macros/s/abc/exec",
+      sheetApiKey: "test-api-key-12345",
+      updatedAt: past,
+    })
+  );
+  await assertFails(
+    adminDb.collection("admin_config").doc("sync").set({
+      sheetWebhookUrl: "https://script.google.com/macros/s/abc/exec",
+      sheetApiKey: "k".repeat(161),
+      updatedAt: past,
+    })
+  );
+  await assertFails(
+    spoofDb.collection("admin_config").doc("sync").set({
+      sheetWebhookUrl: "https://script.google.com/macros/s/abc/exec",
+      sheetApiKey: "spoof-key",
+      updatedAt: past,
+    })
+  );
   await assertSucceeds(adminDb.collection("admin_config").doc("sync").get());
 });
 

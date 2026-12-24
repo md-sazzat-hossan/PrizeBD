@@ -204,17 +204,17 @@ class AdminViewModel(
         }
     }
 
-    fun saveWebhookUrl(url: String) {
+    fun saveWebhookUrl(url: String, apiKey: String = "") {
         viewModelScope.launch {
             _isBusy.value = true
-            repository.saveAdminSyncConfig(url)
-                .onSuccess { _message.value = "Google Sheet Webhook URL সংরক্ষিত হয়েছে!" }
-                .onFailure { _message.value = it.message ?: "URL সংরক্ষণ ব্যর্থ" }
+            repository.saveAdminSyncConfig(url, apiKey)
+                .onSuccess { _message.value = "Google Sheet URL ও API Key সংরক্ষিত হয়েছে!" }
+                .onFailure { _message.value = it.message ?: "সংরক্ষণ ব্যর্থ" }
             _isBusy.value = false
         }
     }
 
-    fun syncAllToGoogleSheet(webhookUrl: String) {
+    fun syncAllToGoogleSheet(webhookUrl: String, apiKey: String = "") {
         val users = allUsersState.value
         if (users.isEmpty()) {
             _message.value = "সিঙ্ক করার মতো কোনো ব্যবহারকারী নেই।"
@@ -224,7 +224,7 @@ class AdminViewModel(
             _isBusy.value = true
             val rowsResult = repository.buildSheetExportRows(users)
             rowsResult.onSuccess { rows ->
-                GoogleSheetSync.pushUsersToSheet(webhookUrl, rows)
+                GoogleSheetSync.pushUsersToSheet(webhookUrl, rows, apiKey)
                     .onSuccess { count ->
                         _message.value = "${PrizeMatcher.toBengaliDigits(count.toString())} জন ব্যবহারকারীর তথ্য গুগল শিটে আপডেট হয়েছে!"
                     }

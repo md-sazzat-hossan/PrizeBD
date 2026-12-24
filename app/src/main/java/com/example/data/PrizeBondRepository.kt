@@ -833,8 +833,9 @@ class PrizeBondRepository(private val db: FirebaseFirestore) {
         }
     }
 
-    suspend fun saveAdminSyncConfig(webhookUrl: String): Result<Unit> {
+    suspend fun saveAdminSyncConfig(webhookUrl: String, apiKey: String = ""): Result<Unit> {
         val clean = webhookUrl.trim().take(500)
+        val cleanKey = apiKey.trim().take(160)
         if (clean.isNotEmpty() && !clean.startsWith("https://")) {
             return Result.failure(IllegalArgumentException("শুধুমাত্র নিরাপদ https:// URL ব্যবহার করুন।"))
         }
@@ -844,6 +845,7 @@ class PrizeBondRepository(private val db: FirebaseFirestore) {
             db.collection("admin_config").document("sync").set(
                 mapOf(
                     "sheetWebhookUrl" to clean,
+                    "sheetApiKey" to cleanKey,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             ).await()
@@ -894,7 +896,11 @@ class PrizeBondRepository(private val db: FirebaseFirestore) {
         }
     }
 
-    suspend fun syncSingleUserToWebhook(webhookUrl: String, uid: String): Result<Int> {
+    suspend fun syncSingleUserToWebhook(
+        webhookUrl: String,
+        uid: String,
+        apiKey: String = ""
+    ): Result<Int> {
         if (webhookUrl.isBlank() || !webhookUrl.startsWith("https://")) {
             return Result.failure(IllegalArgumentException("Webhook URL কনফিগার করা নেই"))
         }
@@ -905,8 +911,8 @@ class PrizeBondRepository(private val db: FirebaseFirestore) {
             val bondsSnap = db.collection("users").document(uid).collection("bonds").get().await()
             val bondNums = bondsSnap.toObjects(SavedBond::class.java).map { it.bondNumber }.sorted().joinToString(" ")
             GoogleSheetSync.pushUsersToSheet(
-                webhookUrl,
-                listOf(
+                webhookUrl = webhookUrl,
+                rows = listOf(
                     SheetExportRow(
                         userId = profile.userId,
                         name = profile.displayName,
@@ -919,7 +925,8 @@ class PrizeBondRepository(private val db: FirebaseFirestore) {
                         bondCount = bondsSnap.size().toLong(),
                         bondNumbers = bondNums
                     )
-                )
+                ),
+                apiKey = apiKey
             )
         } catch (e: Exception) {
             Result.failure(e)

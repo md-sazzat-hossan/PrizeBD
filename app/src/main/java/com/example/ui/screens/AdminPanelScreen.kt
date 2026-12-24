@@ -28,6 +28,8 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -64,6 +66,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.BuildConfig
@@ -364,9 +368,10 @@ fun AdminPanelScreen(
                 3 -> AdminUsersAndSheetTab(
                     users = allUsers,
                     webhookUrl = syncConfig.sheetWebhookUrl,
+                    apiKey = syncConfig.sheetApiKey,
                     isBusy = isBusy,
-                    onSaveWebhook = { adminViewModel.saveWebhookUrl(it) },
-                    onSyncNow = { adminViewModel.syncAllToGoogleSheet(it) },
+                    onSaveWebhook = { url, key -> adminViewModel.saveWebhookUrl(url, key) },
+                    onSyncNow = { url, key -> adminViewModel.syncAllToGoogleSheet(url, key) },
                     onShowScript = { showScriptDialog = true },
                     onExportCsv = {
                         adminViewModel.exportUsersCsv { csv ->
@@ -406,11 +411,11 @@ fun AdminPanelScreen(
     if (showScriptDialog) {
         AlertDialog(
             onDismissRequest = { showScriptDialog = false },
-            title = { Text("Google Apps Script কোড") },
+            title = { Text("Google Apps Script v2.0") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        "১. আপনার গুগল শিট খুলুন → Extensions → Apps Script\n২. নিচের কোডটি পেস্ট করে Deploy → Web App (Anyone) হিসেবে পাবলিশ করুন\n৩. পাওয়া https:// URL টি এখানে সেভ করুন।",
+                        "১. গুগল শিট খুলুন → Extensions → Apps Script\n২. কোডটি পেস্ট করুন এবং Project Settings → Script Properties-এ API_KEY ও ADMIN_KEY সেট করুন\n৩. এডিটর থেকে setupSystem() একবার রান করুন (৫টি শিট ও ব্যাকআপ ট্রিগার তৈরি হবে)\n৪. Deploy → New deployment → Web app (Execute as: Me, Who has access: Anyone)\n৫. পাওয়া https:// URL এবং API_KEY এখানে সেভ করুন।",
                         style = MaterialTheme.typography.bodySmall
                     )
                     Surface(
@@ -419,7 +424,7 @@ fun AdminPanelScreen(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            text = GoogleSheetSync.APPS_SCRIPT_TEMPLATE.take(320) + "...",
+                            text = GoogleSheetSync.APPS_SCRIPT_TEMPLATE.take(360) + "...",
                             fontFamily = JetBrainsMonoFontFamily,
                             style = MaterialTheme.typography.labelSmall,
                             modifier = Modifier.padding(10.dp)
@@ -565,13 +570,16 @@ private fun StatCard(
 private fun AdminUsersAndSheetTab(
     users: List<com.example.data.UserProfile>,
     webhookUrl: String,
+    apiKey: String,
     isBusy: Boolean,
-    onSaveWebhook: (String) -> Unit,
-    onSyncNow: (String) -> Unit,
+    onSaveWebhook: (String, String) -> Unit,
+    onSyncNow: (String, String) -> Unit,
     onShowScript: () -> Unit,
     onExportCsv: () -> Unit
 ) {
     var urlInput by remember(webhookUrl) { mutableStateOf(webhookUrl) }
+    var apiKeyInput by remember(apiKey) { mutableStateOf(apiKey) }
+    var showApiKey by remember { mutableStateOf(false) }
     LazyColumn(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -584,30 +592,56 @@ private fun AdminUsersAndSheetTab(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Google Sheets অটো-সিঙ্ক", style = MaterialTheme.typography.titleMedium)
+                    Text("Google Sheets অটো-সিঙ্ক (v2.0)", style = MaterialTheme.typography.titleMedium)
                     OutlinedTextField(
                         value = urlInput,
                         onValueChange = { urlInput = it },
                         label = { Text("Apps Script Web App URL (https://)") },
                         singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("sheet_webhook_url_input")
+                    )
+                    OutlinedTextField(
+                        value = apiKeyInput,
+                        onValueChange = { apiKeyInput = it },
+                        label = { Text("Apps Script API_KEY") },
+                        placeholder = { Text("Script Properties-এ সেট করা API_KEY") },
+                        singleLine = true,
+                        visualTransformation = if (showApiKey) VisualTransformation.None else PasswordVisualTransformation(),
+                        trailingIcon = {
+                            IconButton(
+                                onClick = { showApiKey = !showApiKey },
+                                modifier = Modifier.testTag("toggle_api_key_visibility")
+                            ) {
+                                Icon(
+                                    imageVector = if (showApiKey) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                    contentDescription = if (showApiKey) "API Key লুকান" else "API Key দেখুন"
+                                )
+                            }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("sheet_api_key_input")
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(
-                            onClick = { onSaveWebhook(urlInput) },
+                            onClick = { onSaveWebhook(urlInput, apiKeyInput) },
                             enabled = !isBusy,
                             modifier = Modifier
                                 .weight(1f)
                                 .height(48.dp)
+                                .testTag("save_sheet_config_button")
                         ) {
-                            Text("URL সেভ")
+                            Text("সেভ করুন")
                         }
                         Button(
-                            onClick = { onSyncNow(urlInput) },
+                            onClick = { onSyncNow(urlInput, apiKeyInput) },
                             enabled = !isBusy && urlInput.startsWith("https://"),
                             modifier = Modifier
                                 .weight(1f)
                                 .height(48.dp)
+                                .testTag("sync_sheet_now_button")
                         ) {
                             Icon(Icons.Rounded.Sync, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))

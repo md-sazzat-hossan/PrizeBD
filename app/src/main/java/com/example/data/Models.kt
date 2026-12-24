@@ -190,6 +190,7 @@ data class PublicAppConfig(
 data class AdminSyncConfig(
     @DocumentId val id: String = "",
     val sheetWebhookUrl: String = "",
+    val sheetApiKey: String = "",
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
 
