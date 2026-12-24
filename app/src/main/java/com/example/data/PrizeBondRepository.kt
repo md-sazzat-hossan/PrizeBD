@@ -748,6 +748,10 @@ class PrizeBondRepository(private val db: FirebaseFirestore) {
             )
             if (newExpiry != null) {
                 userUpdates["paidExpiresAt"] = newExpiry
+            } else {
+                userUpdates["paymentMethod"] = PaymentMethod.NONE.name
+                userUpdates["paymentTrxId"] = ""
+                userUpdates["paymentAmount"] = 0L
             }
             userRef.update(userUpdates).await()
             addNotification(
@@ -875,15 +879,16 @@ class PrizeBondRepository(private val db: FirebaseFirestore) {
                     .map { it.bondNumber }
                     .sorted()
                     .joinToString(" ")
+                val isApprovedPaid = profile.alertMode == AlertMode.PAID_ACTIVE.name
                 SheetExportRow(
                     userId = profile.userId,
                     name = profile.displayName,
                     email = profile.email,
                     phone = profile.phone,
                     alertMode = formatSheetAlertMode(profile),
-                    paidExpiresAt = formatSheetExpiry(profile),
-                    paymentMethod = profile.paymentMethod,
-                    trxId = profile.paymentTrxId,
+                    paidExpiresAt = if (isApprovedPaid) formatSheetExpiry(profile) else "",
+                    paymentMethod = if (isApprovedPaid) profile.paymentMethod else "",
+                    trxId = if (isApprovedPaid) profile.paymentTrxId else "",
                     bondCount = bondsSnap.size().toLong(),
                     bondNumbers = bondNums
                 )
@@ -910,18 +915,21 @@ class PrizeBondRepository(private val db: FirebaseFirestore) {
             GoogleSheetSync.pushUsersToSheet(
                 webhookUrl,
                 listOf(
-                    SheetExportRow(
-                        userId = profile.userId,
-                        name = profile.displayName,
-                        email = profile.email,
-                        phone = profile.phone,
-                        alertMode = formatSheetAlertMode(profile),
-                        paidExpiresAt = formatSheetExpiry(profile),
-                        paymentMethod = profile.paymentMethod,
-                        trxId = profile.paymentTrxId,
-                        bondCount = bondsSnap.size().toLong(),
-                        bondNumbers = bondNums
-                    )
+                    run {
+                        val isApprovedPaid = profile.alertMode == AlertMode.PAID_ACTIVE.name
+                        SheetExportRow(
+                            userId = profile.userId,
+                            name = profile.displayName,
+                            email = profile.email,
+                            phone = profile.phone,
+                            alertMode = formatSheetAlertMode(profile),
+                            paidExpiresAt = if (isApprovedPaid) formatSheetExpiry(profile) else "",
+                            paymentMethod = if (isApprovedPaid) profile.paymentMethod else "",
+                            trxId = if (isApprovedPaid) profile.paymentTrxId else "",
+                            bondCount = bondsSnap.size().toLong(),
+                            bondNumbers = bondNums
+                        )
+                    }
                 )
             )
         } catch (e: Exception) {

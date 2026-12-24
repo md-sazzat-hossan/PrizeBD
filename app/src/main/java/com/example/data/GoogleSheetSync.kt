@@ -89,6 +89,8 @@ object GoogleSheetSync {
         val sb = StringBuilder("\uFEFF")
         sb.appendLine("User ID,Name,Email,Mobile,Alert Mode,Paid Expires,Payment,TrxID,Bond Count,Bond Numbers")
         rows.forEach { row ->
+            val includeApprovedPayment =
+                row.alertMode == AlertMode.PAID_ACTIVE.name || row.alertMode == "PAID_EXPIRED"
             sb.appendLine(
                 listOf(
                     row.userId,
@@ -96,9 +98,9 @@ object GoogleSheetSync {
                     row.email,
                     row.phone,
                     row.alertMode,
-                    row.paidExpiresAt,
-                    row.paymentMethod,
-                    row.trxId,
+                    if (includeApprovedPayment) row.paidExpiresAt else "",
+                    if (includeApprovedPayment) row.paymentMethod else "",
+                    if (includeApprovedPayment) row.trxId else "",
                     row.bondCount.toString(),
                     row.bondNumbers
                 ).joinToString(",") { escapeCsv(it) }
