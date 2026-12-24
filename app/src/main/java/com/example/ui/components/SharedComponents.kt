@@ -261,7 +261,14 @@ fun UpdateBannerCard(
     onOpenUpdateDialog: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    if (config.latestVersionCode <= currentVersionCode) return
+    if (
+        !PrizeMatcher.isNewerAppVersion(
+            latestCode = config.latestVersionCode,
+            latestName = config.latestVersionName,
+            currentCode = currentVersionCode,
+            currentName = BuildConfig.VERSION_NAME
+        )
+    ) return
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
@@ -330,7 +337,12 @@ fun AppUpdateDialog(
 ) {
     val context = LocalContext.current
     val hasValidUrl = config.updateUrl.trim().startsWith("https://")
-    val isNewerAvailable = config.latestVersionCode > BuildConfig.VERSION_CODE.toLong()
+    val isNewerAvailable = PrizeMatcher.isNewerAppVersion(
+        latestCode = config.latestVersionCode,
+        latestName = config.latestVersionName,
+        currentCode = BuildConfig.VERSION_CODE.toLong(),
+        currentName = BuildConfig.VERSION_NAME
+    )
 
     AlertDialog(
         onDismissRequest = onDismiss,

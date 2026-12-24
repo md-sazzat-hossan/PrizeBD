@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -45,19 +46,31 @@ class AppViewModel(
             initialValue = UiState.Loading
         )
 
-    val publicConfigState: StateFlow<PublicAppConfig> = repository.observePublicConfig()
-        .catch { error ->
-            val firestoreError = generateSequence(error) { it.cause }
-                .filterIsInstance<FirebaseFirestoreException>()
-                .firstOrNull()
-            if (firestoreError == null && error is CancellationException) throw error
-            emit(PublicAppConfig())
+    private val _freshPublicConfig = MutableStateFlow<PublicAppConfig?>(null)
+
+    val publicConfigState: StateFlow<PublicAppConfig> = combine(
+        repository.observePublicConfig()
+            .catch { error ->
+                val firestoreError = generateSequence(error) { it.cause }
+                    .filterIsInstance<FirebaseFirestoreException>()
+                    .firstOrNull()
+                if (firestoreError == null && error is CancellationException) throw error
+                emit(PublicAppConfig())
+            },
+        _freshPublicConfig
+    ) { live, fresh ->
+        if (fresh == null) {
+            live
+        } else {
+            val liveTime = live.updatedAt?.toDate()?.time ?: 0L
+            val freshTime = fresh.updatedAt?.toDate()?.time ?: 0L
+            if (liveTime >= freshTime && liveTime > 0L) live else fresh
         }
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000L),
-            initialValue = PublicAppConfig()
-        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000L),
+        initialValue = PublicAppConfig()
+    )
 
     val marketplaceState: StateFlow<UiState<List<MarketplaceListing>>> = repository.observeActiveListings()
         .map<List<MarketplaceListing>, UiState<List<MarketplaceListing>>> { UiState.Success(it) }
@@ -88,6 +101,12 @@ class AppViewModel(
 
     private val _isCheckingUpdate = MutableStateFlow(false)
     val isCheckingUpdate: StateFlow<Boolean> = _isCheckingUpdate.asStateFlow()
+
+    private val _updateCheckStatus = MutableStateFlow<String?>(null)
+    val updateCheckStatus: StateFlow<String?> = _updateCheckStatus.asStateFlow()
+
+    private val _updateCheckIsError = MutableStateFlow(false)
+    val updateCheckIsError: StateFlow<Boolean> = _updateCheckIsError.asStateFlow()
 
     private val _updateDialogConfig = MutableStateFlow<PublicAppConfig?>(null)
     val updateDialogConfig: StateFlow<PublicAppConfig?> = _updateDialogConfig.asStateFlow()
@@ -120,22 +139,58 @@ class AppViewModel(
         _updateDialogConfig.value = null
     }
 
-    fun checkForAppUpdate() {
+    fun checkForAppUpdate(isAdmin: Boolean = false) {
         if (_isCheckingUpdate.value) return
         viewModelScope.launch {
             _isCheckingUpdate.value = true
+            _updateCheckStatus.value = "সার্ভার থেকে লেটেস্ট ভার্সন যাচাই করা হচ্ছে..."
+            _updateCheckIsError.value = false
             repository.fetchLatestPublicConfigFromServer()
-                .onSuccess { latest ->
+                .onSuccess { fetched ->
+                    val latest = fetched.config
+                    if (fetched.existsOnServer) {
+                        _freshPublicConfig.value = latest
+                    }
                     val currentCode = com.example.BuildConfig.VERSION_CODE.toLong()
-                    if (latest.latestVersionCode > currentCode) {
-                        _updateDialogConfig.value = latest
-                        _statusMessage.value = "নতুন ভার্সন v${latest.latestVersionName} পাওয়া গেছে!"
-                    } else {
-                        _statusMessage.value = "আপনার অ্যাপটি সর্বশেষ ভার্সনে রয়েছে (v${com.example.BuildConfig.VERSION_NAME})।"
+                    val currentName = com.example.BuildConfig.VERSION_NAME
+                    val hasUpdate = fetched.existsOnServer && PrizeMatcher.isNewerAppVersion(
+                        latestCode = latest.latestVersionCode,
+                        latestName = latest.latestVersionName,
+                        currentCode = currentCode,
+                        currentName = currentName
+                    )
+                    when {
+                        !fetched.existsOnServer -> {
+                            val msg = if (isAdmin) {
+                                "সার্ভারে এখনো কোনো আপডেট তথ্য সেভ করা হয়নি। এডমিন প্যানেল → সেটিংস থেকে Version Code ও APK লিংক সেভ করুন।"
+                            } else {
+                                "বর্তমানে কোনো নতুন আপডেট প্রকাশ করা হয়নি (v$currentName)।"
+                            }
+                            _updateCheckStatus.value = msg
+                            _updateCheckIsError.value = isAdmin
+                            _statusMessage.value = msg
+                        }
+                        hasUpdate -> {
+                            _updateDialogConfig.value = latest
+                            val msg = "নতুন ভার্সন v${latest.latestVersionName} (কোড ${PrizeMatcher.toBengaliDigits(latest.latestVersionCode.toString())}) পাওয়া গেছে!"
+                            _updateCheckStatus.value = msg
+                            _updateCheckIsError.value = false
+                            _statusMessage.value = msg
+                        }
+                        else -> {
+                            val msg = "সার্ভার যাচাই সম্পন্ন: আপনি লেটেস্ট ভার্সন v$currentName (সার্ভার: v${latest.latestVersionName}, কোড ${PrizeMatcher.toBengaliDigits(latest.latestVersionCode.toString())}) ব্যবহার করছেন।"
+                            _updateCheckStatus.value = msg
+                            _updateCheckIsError.value = false
+                            _statusMessage.value = msg
+                        }
                     }
                 }
-                .onFailure {
-                    _statusMessage.value = "আপডেট যাচাই করা যায়নি। ইন্টারনেট সংযোগ পরীক্ষা করুন।"
+                .onFailure { err ->
+                    val msg = err.message?.takeIf { it.isNotBlank() && it.contains(Regex("[\u0980-\u09FF]")) }
+                        ?: "আপডেট যাচাই করা যায়নি। ইন্টারনেট সংযোগ পরীক্ষা করে আবার চেষ্টা করুন।"
+                    _updateCheckStatus.value = msg
+                    _updateCheckIsError.value = true
+                    _statusMessage.value = msg
                 }
             _isCheckingUpdate.value = false
         }

@@ -120,6 +120,31 @@ object PrizeMatcher {
         return "$day $month $year"
     }
 
+    fun compareVersionNames(a: String, b: String): Int {
+        val cleanA = toEnglishDigits(a.trim().removePrefix("v").removePrefix("V"))
+        val cleanB = toEnglishDigits(b.trim().removePrefix("v").removePrefix("V"))
+        val partsA = cleanA.split(".").map { it.takeWhile(Char::isDigit).toIntOrNull() ?: 0 }
+        val partsB = cleanB.split(".").map { it.takeWhile(Char::isDigit).toIntOrNull() ?: 0 }
+        val maxLen = maxOf(partsA.size, partsB.size)
+        for (i in 0 until maxLen) {
+            val valA = partsA.getOrElse(i) { 0 }
+            val valB = partsB.getOrElse(i) { 0 }
+            if (valA != valB) return valA.compareTo(valB)
+        }
+        return 0
+    }
+
+    fun isNewerAppVersion(
+        latestCode: Long,
+        latestName: String,
+        currentCode: Long,
+        currentName: String
+    ): Boolean {
+        if (latestCode > currentCode) return true
+        if (latestCode == currentCode) return compareVersionNames(latestName, currentName) > 0
+        return latestCode <= 1L && compareVersionNames(latestName, currentName) > 0
+    }
+
     /**
      * Built-in template sample draw for one-tap Admin publishing so admins can
      * quickly populate initial draw records into Firestore.

@@ -77,6 +77,8 @@ fun DrawsAndPortalScreen(
     drawsState: UiState<List<PrizeDraw>>,
     publicConfig: PublicAppConfig,
     isCheckingUpdate: Boolean,
+    updateCheckStatus: String?,
+    updateCheckIsError: Boolean,
     userEmail: String?,
     userName: String?,
     isAdmin: Boolean,
@@ -218,7 +220,12 @@ fun DrawsAndPortalScreen(
         // Visitor-accessible Latest Version App Update & Installation Card
         item {
             val currentCode = BuildConfig.VERSION_CODE.toLong()
-            val hasUpdate = publicConfig.latestVersionCode > currentCode
+            val hasUpdate = PrizeMatcher.isNewerAppVersion(
+                latestCode = publicConfig.latestVersionCode,
+                latestName = publicConfig.latestVersionName,
+                currentCode = currentCode,
+                currentName = BuildConfig.VERSION_NAME
+            )
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -353,6 +360,27 @@ fun DrawsAndPortalScreen(
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text("লেটেস্ট ভার্সন চেক করুন")
                             }
+                        }
+                    }
+
+                    if (!updateCheckStatus.isNullOrBlank()) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (updateCheckIsError) Crimson100 else Emerald50,
+                            border = BorderStroke(
+                                1.dp,
+                                (if (updateCheckIsError) Crimson600 else Emerald800).copy(alpha = 0.25f)
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("update_check_status_banner")
+                        ) {
+                            Text(
+                                text = updateCheckStatus,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (updateCheckIsError) Crimson600 else Emerald900,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                            )
                         }
                     }
                 }

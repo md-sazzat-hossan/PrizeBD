@@ -108,7 +108,14 @@ fun PrizeCheckScreen(
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         // Auto-Update Banner (remote Firestore version check)
-        if (publicConfig.latestVersionCode > BuildConfig.VERSION_CODE.toLong()) {
+        if (
+            PrizeMatcher.isNewerAppVersion(
+                latestCode = publicConfig.latestVersionCode,
+                latestName = publicConfig.latestVersionName,
+                currentCode = BuildConfig.VERSION_CODE.toLong(),
+                currentName = BuildConfig.VERSION_NAME
+            )
+        ) {
             item {
                 UpdateBannerCard(
                     config = publicConfig,

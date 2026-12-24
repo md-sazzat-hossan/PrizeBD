@@ -759,6 +759,22 @@ private fun AdminSettingsTab(
                         OutlinedTextField(verCode, { verCode = it }, label = { Text("Version Code") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.weight(1f))
                         OutlinedTextField(verName, { verName = it }, label = { Text("Version Name") }, singleLine = true, modifier = Modifier.weight(1f))
                     }
+                    val parsedCode = PrizeMatcher.toEnglishDigits(verCode).toLongOrNull() ?: 1L
+                    val willTriggerUpdate = PrizeMatcher.isNewerAppVersion(
+                        latestCode = parsedCode,
+                        latestName = verName,
+                        currentCode = BuildConfig.VERSION_CODE.toLong(),
+                        currentName = BuildConfig.VERSION_NAME
+                    )
+                    Text(
+                        text = if (willTriggerUpdate) {
+                            "ভিজিটররা এটি নতুন আপডেট (v$verName, কোড ${PrizeMatcher.toBengaliDigits(parsedCode.toString())}) হিসেবে দেখবেন।"
+                        } else {
+                            "নোট: নতুন আপডেট দেখাতে Version Code ${PrizeMatcher.toBengaliDigits((BuildConfig.VERSION_CODE + 1).toString())} বা তার বেশি (অথবা নতুন Version Name) দিন।"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (willTriggerUpdate) Emerald800 else Gold700
+                    )
                     OutlinedTextField(updateNotes, { updateNotes = it }, label = { Text("নতুন আপডেটের বিবরণ") }, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(
                         value = updateUrl,

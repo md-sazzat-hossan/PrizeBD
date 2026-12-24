@@ -21,7 +21,13 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeout
 import java.util.Date
+
+data class ServerConfigFetch(
+    val config: PublicAppConfig,
+    val existsOnServer: Boolean
+)
 
 class PrizeBondRepository(private val db: FirebaseFirestore) {
 
@@ -96,36 +102,29 @@ class PrizeBondRepository(private val db: FirebaseFirestore) {
             }
             .flowOn(Dispatchers.IO)
 
-    suspend fun fetchLatestPublicConfigFromServer(): Result<PublicAppConfig> {
+    suspend fun fetchLatestPublicConfigFromServer(): Result<ServerConfigFetch> {
         val path = "app_config/public"
         return try {
-            val snap = db.collection("app_config").document("public")
-                .get(Source.SERVER)
-                .await()
-            val config = if (snap.exists()) {
+            val snap = withTimeout(10_000L) {
+                db.collection("app_config").document("public")
+                    .get(Source.SERVER)
+                    .await()
+            }
+            val exists = snap.exists()
+            val config = if (exists) {
                 snap.toObject(PublicAppConfig::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
                     ?: PublicAppConfig()
             } else {
                 PublicAppConfig()
             }
-            Result.success(config)
+            Result.success(ServerConfigFetch(config = config, existsOnServer = exists))
         } catch (e: CancellationException) {
             throw e
+        } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+            Result.failure(IllegalStateException("সার্ভার থেকে উত্তর আসতে দেরি হচ্ছে। ইন্টারনেট সংযোগ পরীক্ষা করুন।", e))
         } catch (e: Exception) {
-            try {
-                val cachedSnap = db.collection("app_config").document("public").get().await()
-                val cached = if (cachedSnap.exists()) {
-                    cachedSnap.toObject(PublicAppConfig::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-                        ?: PublicAppConfig()
-                } else {
-                    PublicAppConfig()
-                }
-                Result.success(cached)
-            } catch (fallbackErr: Exception) {
-                if (fallbackErr is CancellationException) throw fallbackErr
-                handleFirestoreError(e, OperationType.GET, path)
-                Result.failure(e)
-            }
+            handleFirestoreError(e, OperationType.GET, path)
+            Result.failure(e)
         }
     }
 

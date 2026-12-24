@@ -59,6 +59,7 @@ import com.example.auth.signOut
 import com.example.data.ADMIN_EMAIL
 import com.example.data.NotificationHelper
 import com.example.data.PrizeBondRepository
+import com.example.data.PrizeMatcher
 import com.example.ui.AdminViewModel
 import com.example.ui.AppViewModel
 import com.example.ui.UserVaultViewModel
@@ -147,15 +148,19 @@ private fun PrizeBondAppRoot(repository: PrizeBondRepository) {
     val checkResult by appViewModel.checkResult.collectAsStateWithLifecycle()
     val appMessage by appViewModel.statusMessage.collectAsStateWithLifecycle()
     val isCheckingUpdate by appViewModel.isCheckingUpdate.collectAsStateWithLifecycle()
+    val updateCheckStatus by appViewModel.updateCheckStatus.collectAsStateWithLifecycle()
+    val updateCheckIsError by appViewModel.updateCheckIsError.collectAsStateWithLifecycle()
     val updateDialogConfig by appViewModel.updateDialogConfig.collectAsStateWithLifecycle()
     var hasAutoShownForceUpdate by remember { mutableStateOf(false) }
 
-    LaunchedEffect(publicConfig.latestVersionCode, publicConfig.forceUpdate) {
-        if (
-            !hasAutoShownForceUpdate &&
-            publicConfig.forceUpdate &&
-            publicConfig.latestVersionCode > BuildConfig.VERSION_CODE.toLong()
-        ) {
+    LaunchedEffect(publicConfig.latestVersionCode, publicConfig.latestVersionName, publicConfig.forceUpdate) {
+        val hasNewer = PrizeMatcher.isNewerAppVersion(
+            latestCode = publicConfig.latestVersionCode,
+            latestName = publicConfig.latestVersionName,
+            currentCode = BuildConfig.VERSION_CODE.toLong(),
+            currentName = BuildConfig.VERSION_NAME
+        )
+        if (!hasAutoShownForceUpdate && publicConfig.forceUpdate && hasNewer) {
             hasAutoShownForceUpdate = true
             appViewModel.openUpdateDialog(publicConfig)
         }
@@ -357,6 +362,8 @@ private fun PrizeBondAppRoot(repository: PrizeBondRepository) {
                                 drawsState = drawsState,
                                 publicConfig = publicConfig,
                                 isCheckingUpdate = isCheckingUpdate,
+                                updateCheckStatus = updateCheckStatus,
+                                updateCheckIsError = updateCheckIsError,
                                 userEmail = currentUser?.email,
                                 userName = profile?.displayName ?: currentUser?.displayName,
                                 isAdmin = isAdmin,
@@ -377,7 +384,7 @@ private fun PrizeBondAppRoot(repository: PrizeBondRepository) {
                                     )
                                 },
                                 onOpenAdminPanel = { showingAdminPanel = true },
-                                onCheckForUpdate = { appViewModel.checkForAppUpdate() },
+                                onCheckForUpdate = { appViewModel.checkForAppUpdate(isAdmin = isAdmin) },
                                 onOpenUpdateDialog = { appViewModel.openUpdateDialog(publicConfig) }
                             )
                         }
