@@ -214,6 +214,31 @@ class AdminViewModel(
         }
     }
 
+    fun saveCustomAppsScript(scriptCode: String, onSaved: () -> Unit = {}) {
+        val current = adminSyncConfigState.value
+        viewModelScope.launch {
+            _isBusy.value = true
+            repository.saveCustomAppsScript(
+                scriptCode = scriptCode,
+                currentWebhookUrl = current.sheetWebhookUrl,
+                currentApiKey = current.sheetApiKey
+            )
+                .onSuccess {
+                    val msg = if (scriptCode.isBlank() ||
+                        scriptCode.trim() == GoogleSheetSync.APPS_SCRIPT_TEMPLATE.trim()
+                    ) {
+                        "ডিফল্ট Apps Script v2.0 পুনরুদ্ধার হয়েছে!"
+                    } else {
+                        "আপনার কাস্টম স্ক্রিপ্ট কোড আপডেট ও সংরক্ষিত হয়েছে!"
+                    }
+                    _message.value = msg
+                    onSaved()
+                }
+                .onFailure { _message.value = it.message ?: "স্ক্রিপ্ট আপডেট ব্যর্থ" }
+            _isBusy.value = false
+        }
+    }
+
     fun syncAllToGoogleSheet(webhookUrl: String, apiKey: String = "") {
         val users = allUsersState.value
         if (users.isEmpty()) {
@@ -247,6 +272,23 @@ class AdminViewModel(
                 .onFailure { _message.value = it.message ?: "CSV তৈরি করা যায়নি" }
             _isBusy.value = false
         }
+    }
+
+    fun exportUsersTsv(onReady: (String) -> Unit) {
+        val users = allUsersState.value
+        viewModelScope.launch {
+            _isBusy.value = true
+            repository.buildSheetExportRows(users)
+                .onSuccess { rows ->
+                    onReady(GoogleSheetSync.buildTsv(rows))
+                }
+                .onFailure { _message.value = it.message ?: "কপি করার তথ্য তৈরি করা যায়নি" }
+            _isBusy.value = false
+        }
+    }
+
+    fun showMessage(text: String) {
+        _message.value = text
     }
 
     fun deleteListing(listingId: String) {

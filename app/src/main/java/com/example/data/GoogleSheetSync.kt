@@ -802,10 +802,35 @@ function logAction(action, userId, details) {
         return sb.toString()
     }
 
+    fun buildTsv(rows: List<SheetExportRow>): String {
+        val sb = StringBuilder()
+        sb.appendLine("User ID\tName\tEmail\tMobile\tAlert Mode\tPaid Expires\tPayment\tTrxID\tBond Count\tBond Numbers")
+        rows.forEach { row ->
+            sb.appendLine(
+                listOf(
+                    row.userId,
+                    row.name,
+                    row.email,
+                    row.phone,
+                    row.alertMode,
+                    row.paidExpiresAt,
+                    row.paymentMethod,
+                    row.trxId,
+                    row.bondCount.toString(),
+                    row.bondNumbers
+                ).joinToString("\t") { sanitizeTsv(it) }
+            )
+        }
+        return sb.toString()
+    }
+
     private fun escapeCsv(value: String): String {
         val escaped = value.replace("\"", "\"\"")
         return "\"$escaped\""
     }
+
+    private fun sanitizeTsv(value: String): String =
+        value.replace("\t", " ").replace("\r", " ").replace("\n", " ").trim()
 }
 
 data class SheetExportRow(

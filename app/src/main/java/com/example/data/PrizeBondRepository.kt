@@ -10,6 +10,7 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.Query
+import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
@@ -847,7 +848,46 @@ class PrizeBondRepository(private val db: FirebaseFirestore) {
                     "sheetWebhookUrl" to clean,
                     "sheetApiKey" to cleanKey,
                     "updatedAt" to FieldValue.serverTimestamp()
-                )
+                ),
+                SetOptions.merge()
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun saveCustomAppsScript(
+        scriptCode: String,
+        currentWebhookUrl: String = "",
+        currentApiKey: String = ""
+    ): Result<Unit> {
+        if (scriptCode.length > 60_000) {
+            return Result.failure(
+                IllegalArgumentException("স্ক্রিপ্ট কোড অনেক বড় (সর্বোচ্চ ৬০,০০০ অক্ষর)।")
+            )
+        }
+        val cleanUrl = currentWebhookUrl.trim().take(500)
+        val cleanKey = currentApiKey.trim().take(160)
+        val normalized = if (scriptCode.trim() == GoogleSheetSync.APPS_SCRIPT_TEMPLATE.trim()) {
+            ""
+        } else {
+            scriptCode
+        }
+        val path = "admin_config/sync"
+        return try {
+            requireUserId()
+            db.collection("admin_config").document("sync").set(
+                mapOf(
+                    "sheetWebhookUrl" to cleanUrl,
+                    "sheetApiKey" to cleanKey,
+                    "customAppsScript" to normalized,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                ),
+                SetOptions.merge()
             ).await()
             Result.success(Unit)
         } catch (e: CancellationException) {

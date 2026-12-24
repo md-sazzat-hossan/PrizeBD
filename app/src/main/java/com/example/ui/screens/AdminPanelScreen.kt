@@ -1,8 +1,15 @@
 package com.example.ui.screens
 
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -11,11 +18,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -25,9 +34,17 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.TableChart
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.AlertDialog
@@ -36,6 +53,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -69,7 +87,12 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import com.example.BuildConfig
 import com.example.data.AlertMode
 import com.example.data.GoogleSheetSync
@@ -121,6 +144,25 @@ fun AdminPanelScreen(
     var showAddDrawDialog by remember { mutableStateOf(false) }
     var showScriptDialog by remember { mutableStateOf(false) }
     var showConfirmDeleteAllRejected by remember { mutableStateOf(false) }
+    var pendingCsvToSave by remember { mutableStateOf<String?>(null) }
+
+    val saveCsvLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("text/csv")
+    ) { uri ->
+        val csv = pendingCsvToSave
+        pendingCsvToSave = null
+        if (uri != null && csv != null) {
+            runCatching {
+                context.contentResolver.openOutputStream(uri)?.use { stream ->
+                    stream.write(csv.toByteArray(Charsets.UTF_8))
+                } ?: error("ফাইল খোলা যায়নি")
+            }.onSuccess {
+                adminViewModel.showMessage("CSV ফাইল সেভ হয়েছে! Google Sheets বা Excel-এ খুলুন।")
+            }.onFailure { err ->
+                adminViewModel.showMessage(err.message ?: "ফাইল সেভ করা যায়নি")
+            }
+        }
+    }
 
     val tabs = listOf("ওভারভিউ", "ড্র", "পেইড (${allRequests.count { it.status == RequestStatus.PENDING.name }})", "ইউজার ও শিট", "সেটিংস")
 
@@ -369,18 +411,48 @@ fun AdminPanelScreen(
                     users = allUsers,
                     webhookUrl = syncConfig.sheetWebhookUrl,
                     apiKey = syncConfig.sheetApiKey,
+                    hasCustomScript = syncConfig.customAppsScript.isNotBlank(),
                     isBusy = isBusy,
                     onSaveWebhook = { url, key -> adminViewModel.saveWebhookUrl(url, key) },
                     onSyncNow = { url, key -> adminViewModel.syncAllToGoogleSheet(url, key) },
                     onShowScript = { showScriptDialog = true },
-                    onExportCsv = {
+                    onSaveCsv = {
                         adminViewModel.exportUsersCsv { csv ->
-                            val share = Intent(Intent.ACTION_SEND).apply {
-                                type = "text/csv"
-                                putExtra(Intent.EXTRA_SUBJECT, "PrizeBond_Users.csv")
-                                putExtra(Intent.EXTRA_TEXT, csv)
+                            val dateTag = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+                            pendingCsvToSave = csv
+                            saveCsvLauncher.launch("PrizeBD_Users_$dateTag.csv")
+                        }
+                    },
+                    onCopyForSheets = {
+                        adminViewModel.exportUsersTsv { tsv ->
+                            copyToClipboard(context, "PrizeBD Users (Sheets)", tsv)
+                            adminViewModel.showMessage("কপি হয়েছে! Google Sheets অ্যাপে A1 ঘরে Paste করুন।")
+                        }
+                    },
+                    onShareCsvFile = {
+                        adminViewModel.exportUsersCsv { csv ->
+                            runCatching {
+                                val dateTag = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+                                val exportDir = File(context.cacheDir, "exports").apply { mkdirs() }
+                                val file = File(exportDir, "PrizeBD_Users_$dateTag.csv")
+                                file.writeText(csv, Charsets.UTF_8)
+                                val uri = FileProvider.getUriForFile(
+                                    context,
+                                    "${context.packageName}.fileprovider",
+                                    file
+                                )
+                                val share = Intent(Intent.ACTION_SEND).apply {
+                                    type = "text/csv"
+                                    putExtra(Intent.EXTRA_SUBJECT, file.name)
+                                    putExtra(Intent.EXTRA_STREAM, uri)
+                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                }
+                                context.startActivity(
+                                    Intent.createChooser(share, "Google Sheets / Drive-এ শেয়ার করুন")
+                                )
+                            }.onFailure { err ->
+                                adminViewModel.showMessage(err.message ?: "ফাইল শেয়ার করা যায়নি")
                             }
-                            context.startActivity(Intent.createChooser(share, "Google Sheets / CSV শেয়ার করুন"))
                         }
                     }
                 )
@@ -409,45 +481,127 @@ fun AdminPanelScreen(
     }
 
     if (showScriptDialog) {
+        val activeScript = syncConfig.customAppsScript.ifBlank { GoogleSheetSync.APPS_SCRIPT_TEMPLATE }
+        var scriptInput by remember(showScriptDialog, syncConfig.customAppsScript) {
+            mutableStateOf(activeScript)
+        }
+        val isCustom = scriptInput.trim() != GoogleSheetSync.APPS_SCRIPT_TEMPLATE.trim() && scriptInput.isNotBlank()
         AlertDialog(
-            onDismissRequest = { showScriptDialog = false },
-            title = { Text("Google Apps Script v2.0") },
+            onDismissRequest = { if (!isBusy) showScriptDialog = false },
+            title = {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Apps Script কোড এডিটর", style = MaterialTheme.typography.titleMedium)
+                    StatusPill(
+                        text = if (isCustom) "কাস্টম" else "ডিফল্ট v2.0",
+                        containerColor = if (isCustom) Gold100 else Emerald100,
+                        contentColor = if (isCustom) Gold700 else Emerald900
+                    )
+                }
+            },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        "১. গুগল শিট খুলুন → Extensions → Apps Script\n২. কোডটি পেস্ট করুন এবং Project Settings → Script Properties-এ API_KEY ও ADMIN_KEY সেট করুন\n৩. এডিটর থেকে setupSystem() একবার রান করুন (৫টি শিট ও ব্যাকআপ ট্রিগার তৈরি হবে)\n৪. Deploy → New deployment → Web app (Execute as: Me, Who has access: Anyone)\n৫. পাওয়া https:// URL এবং API_KEY এখানে সেভ করুন।",
-                        style = MaterialTheme.typography.bodySmall
+                        "এখানে নিজের স্ক্রিপ্ট কোড পেস্ট বা এডিট করে ‘আপডেট করুন’ চাপুন।",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            text = GoogleSheetSync.APPS_SCRIPT_TEMPLATE.take(360) + "...",
-                            fontFamily = JetBrainsMonoFontFamily,
-                            style = MaterialTheme.typography.labelSmall,
-                            modifier = Modifier.padding(10.dp)
-                        )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        OutlinedButton(
+                            onClick = {
+                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                val pasted = cm?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
+                                if (pasted.isNotBlank()) {
+                                    scriptInput = pasted
+                                } else {
+                                    adminViewModel.showMessage("ক্লিপবোর্ডে কোনো কোড পাওয়া যায়নি।")
+                                }
+                            },
+                            enabled = !isBusy,
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("paste_script_button")
+                        ) {
+                            Icon(Icons.Rounded.ContentPaste, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("পেস্ট", style = MaterialTheme.typography.labelMedium)
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                copyToClipboard(context, "Apps Script কোড", scriptInput)
+                                adminViewModel.showMessage("স্ক্রিপ্ট কোড কপি হয়েছে!")
+                            },
+                            enabled = scriptInput.isNotBlank(),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("copy_script_button")
+                        ) {
+                            Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("কপি", style = MaterialTheme.typography.labelMedium)
+                        }
+                        OutlinedButton(
+                            onClick = { scriptInput = GoogleSheetSync.APPS_SCRIPT_TEMPLATE },
+                            enabled = !isBusy,
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("reset_script_button")
+                        ) {
+                            Icon(Icons.Rounded.RestartAlt, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("ডিফল্ট", style = MaterialTheme.typography.labelMedium)
+                        }
                     }
+                    OutlinedTextField(
+                        value = scriptInput,
+                        onValueChange = { if (it.length <= 60_000) scriptInput = it },
+                        label = { Text("Apps Script কোড") },
+                        textStyle = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(220.dp)
+                            .testTag("custom_apps_script_input")
+                    )
+                    Text(
+                        "${PrizeMatcher.toBengaliDigits(scriptInput.length.toString())} / ৬০,০০০ অক্ষর",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (scriptInput.length >= 58_000) Crimson600 else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             },
             confirmButton = {
                 Button(
                     onClick = {
-                        copyToClipboard(context, "Apps Script কোড", GoogleSheetSync.APPS_SCRIPT_TEMPLATE)
-                        showScriptDialog = false
+                        adminViewModel.saveCustomAppsScript(scriptInput) {
+                            showScriptDialog = false
+                        }
                     },
-                    modifier = Modifier.height(48.dp)
+                    enabled = !isBusy,
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("update_script_button")
                 ) {
-                    Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("সম্পূর্ণ কোড কপি")
+                    Text("আপডেট করুন")
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showScriptDialog = false }, modifier = Modifier.height(48.dp)) {
-                    Text("বন্ধ করুন")
+                TextButton(
+                    onClick = { showScriptDialog = false },
+                    enabled = !isBusy,
+                    modifier = Modifier.height(48.dp)
+                ) {
+                    Text("বাতিল")
                 }
             }
         )
@@ -571,15 +725,42 @@ private fun AdminUsersAndSheetTab(
     users: List<com.example.data.UserProfile>,
     webhookUrl: String,
     apiKey: String,
+    hasCustomScript: Boolean,
     isBusy: Boolean,
     onSaveWebhook: (String, String) -> Unit,
     onSyncNow: (String, String) -> Unit,
     onShowScript: () -> Unit,
-    onExportCsv: () -> Unit
+    onSaveCsv: () -> Unit,
+    onCopyForSheets: () -> Unit,
+    onShareCsvFile: () -> Unit
 ) {
     var urlInput by remember(webhookUrl) { mutableStateOf(webhookUrl) }
     var apiKeyInput by remember(apiKey) { mutableStateOf(apiKey) }
     var showApiKey by remember { mutableStateOf(false) }
+    var showAdvancedScript by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
+    var selectedFilter by remember { mutableStateOf("ALL") }
+
+    val filteredUsers = remember(users, searchQuery, selectedFilter) {
+        val q = searchQuery.trim().lowercase()
+        users.filter { user ->
+            val mode = AlertMode.fromRaw(user.alertMode)
+            val isExpired = user.isPaidExpired()
+            val matchesFilter = when (selectedFilter) {
+                "PAID" -> mode == AlertMode.PAID_ACTIVE && !isExpired
+                "FREE" -> mode == AlertMode.FREE
+                "EXPIRED" -> isExpired
+                else -> true
+            }
+            val matchesQuery = q.isEmpty() ||
+                user.displayName.lowercase().contains(q) ||
+                user.email.lowercase().contains(q) ||
+                user.phone.lowercase().contains(q) ||
+                user.paymentTrxId.lowercase().contains(q)
+            matchesFilter && matchesQuery
+        }
+    }
+
     LazyColumn(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -588,99 +769,249 @@ private fun AdminUsersAndSheetTab(
             Card(
                 shape = RoundedCornerShape(18.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                border = BorderStroke(1.dp, Emerald800.copy(alpha = 0.25f)),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Google Sheets অটো-সিঙ্ক (v2.0)", style = MaterialTheme.typography.titleMedium)
-                    OutlinedTextField(
-                        value = urlInput,
-                        onValueChange = { urlInput = it },
-                        label = { Text("Apps Script Web App URL (https://)") },
-                        singleLine = true,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("sheet_webhook_url_input")
-                    )
-                    OutlinedTextField(
-                        value = apiKeyInput,
-                        onValueChange = { apiKeyInput = it },
-                        label = { Text("Apps Script API_KEY") },
-                        placeholder = { Text("Script Properties-এ সেট করা API_KEY") },
-                        singleLine = true,
-                        visualTransformation = if (showApiKey) VisualTransformation.None else PasswordVisualTransformation(),
-                        trailingIcon = {
-                            IconButton(
-                                onClick = { showApiKey = !showApiKey },
-                                modifier = Modifier.testTag("toggle_api_key_visibility")
-                            ) {
-                                Icon(
-                                    imageVector = if (showApiKey) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                                    contentDescription = if (showApiKey) "API Key লুকান" else "API Key দেখুন"
-                                )
-                            }
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("sheet_api_key_input")
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(
-                            onClick = { onSaveWebhook(urlInput, apiKeyInput) },
-                            enabled = !isBusy,
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                                .testTag("save_sheet_config_button")
-                        ) {
-                            Text("সেভ করুন")
-                        }
-                        Button(
-                            onClick = { onSyncNow(urlInput, apiKeyInput) },
-                            enabled = !isBusy && urlInput.startsWith("https://"),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                                .testTag("sync_sheet_now_button")
-                        ) {
-                            Icon(Icons.Rounded.Sync, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("সিঙ্ক করুন")
-                        }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.TableChart,
+                            contentDescription = null,
+                            tint = Emerald800,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Text("সহজ Google Sheets এক্সপোর্ট", style = MaterialTheme.typography.titleMedium)
                     }
+                    Text(
+                        "Apps Script ছাড়াই ফোন থেকে সরাসরি Google Sheets বা Drive-এ সব ইউজার ও বন্ডের তথ্য নিন।",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(
-                            onClick = onShowScript,
+                        Button(
+                            onClick = onSaveCsv,
+                            enabled = !isBusy && users.isNotEmpty(),
                             modifier = Modifier
                                 .weight(1f)
                                 .height(48.dp)
-                        ) {
-                            Icon(Icons.Rounded.Code, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("স্ক্রিপ্ট কোড")
-                        }
-                        OutlinedButton(
-                            onClick = onExportCsv,
-                            enabled = !isBusy,
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
+                                .testTag("save_csv_button")
                         ) {
                             Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("CSV শেয়ার")
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("CSV সেভ")
+                        }
+                        OutlinedButton(
+                            onClick = onShareCsvFile,
+                            enabled = !isBusy && users.isNotEmpty(),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("share_csv_file_button")
+                        ) {
+                            Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("ফাইল শেয়ার")
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = onCopyForSheets,
+                        enabled = !isBusy && users.isNotEmpty(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("copy_tsv_button")
+                    ) {
+                        Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("শিটে পেস্টের জন্য কপি করুন")
+                    }
+                    Text(
+                        "টিপস: Google Sheets অ্যাপে নতুন শিট খুলে A1 ঘরে Paste করলেই সব কলাম ঠিকমতো বসে যাবে।",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+        item {
+            Card(
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .clickable { showAdvancedScript = !showAdvancedScript }
+                            .padding(horizontal = 14.dp, vertical = 12.dp)
+                            .testTag("toggle_advanced_script_section"),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                "উন্নত: Apps Script অটো-সিঙ্ক (ঐচ্ছিক)",
+                                style = MaterialTheme.typography.titleSmall
+                            )
+                            Text(
+                                if (webhookUrl.isNotBlank()) "Webhook কনফিগার করা আছে" else "ফোনে দরকার নেই — চাইলে পরে কম্পিউটার থেকে সেট করুন",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Icon(
+                            imageVector = if (showAdvancedScript) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                            contentDescription = if (showAdvancedScript) "বন্ধ করুন" else "খুলুন"
+                        )
+                    }
+                    AnimatedVisibility(visible = showAdvancedScript) {
+                        Column(
+                            modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            OutlinedTextField(
+                                value = urlInput,
+                                onValueChange = { urlInput = it },
+                                label = { Text("Apps Script Web App URL (https://)") },
+                                singleLine = true,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("sheet_webhook_url_input")
+                            )
+                            OutlinedTextField(
+                                value = apiKeyInput,
+                                onValueChange = { apiKeyInput = it },
+                                label = { Text("Apps Script API_KEY") },
+                                placeholder = { Text("Script Properties-এ সেট করা API_KEY") },
+                                singleLine = true,
+                                visualTransformation = if (showApiKey) VisualTransformation.None else PasswordVisualTransformation(),
+                                trailingIcon = {
+                                    IconButton(
+                                        onClick = { showApiKey = !showApiKey },
+                                        modifier = Modifier.testTag("toggle_api_key_visibility")
+                                    ) {
+                                        Icon(
+                                            imageVector = if (showApiKey) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                            contentDescription = if (showApiKey) "API Key লুকান" else "API Key দেখুন"
+                                        )
+                                    }
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("sheet_api_key_input")
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(
+                                    onClick = { onSaveWebhook(urlInput, apiKeyInput) },
+                                    enabled = !isBusy,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .testTag("save_sheet_config_button")
+                                ) {
+                                    Text("সেভ করুন")
+                                }
+                                Button(
+                                    onClick = { onSyncNow(urlInput, apiKeyInput) },
+                                    enabled = !isBusy && urlInput.startsWith("https://"),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .testTag("sync_sheet_now_button")
+                                ) {
+                                    Icon(Icons.Rounded.Sync, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("সিঙ্ক করুন")
+                                }
+                            }
+                            OutlinedButton(
+                                onClick = onShowScript,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("open_script_editor_button")
+                            ) {
+                                Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    if (hasCustomScript) {
+                                        "কাস্টম স্ক্রিপ্ট এডিট ও আপডেট"
+                                    } else {
+                                        "স্ক্রিপ্ট কোড এডিট ও আপডেট"
+                                    }
+                                )
+                            }
                         }
                     }
                 }
             }
         }
         item {
-            Text(
-                "নিবন্ধিত ব্যবহারকারী (${PrizeMatcher.toBengaliDigits(users.size.toString())})",
-                style = MaterialTheme.typography.titleMedium
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    "নিবন্ধিত ব্যবহারকারী (${PrizeMatcher.toBengaliDigits(filteredUsers.size.toString())}/${PrizeMatcher.toBengaliDigits(users.size.toString())})",
+                    style = MaterialTheme.typography.titleMedium
+                )
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    placeholder = { Text("নাম, ইমেইল, মোবাইল বা TrxID খুঁজুন") },
+                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                    trailingIcon = {
+                        if (searchQuery.isNotEmpty()) {
+                            IconButton(onClick = { searchQuery = "" }) {
+                                Icon(Icons.Rounded.Close, contentDescription = "মুছে ফেলুন")
+                            }
+                        }
+                    },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("admin_user_search_input")
+                )
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    listOf(
+                        "ALL" to "সব",
+                        "PAID" to "পেইড",
+                        "FREE" to "ফ্রি",
+                        "EXPIRED" to "মেয়াদ শেষ"
+                    ).forEach { (key, label) ->
+                        FilterChip(
+                            selected = selectedFilter == key,
+                            onClick = { selectedFilter = key },
+                            label = { Text(label) },
+                            modifier = Modifier.heightIn(min = 48.dp)
+                        )
+                    }
+                }
+            }
         }
-        items(users, key = { it.userId }) { user ->
+        if (filteredUsers.isEmpty()) {
+            item {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = if (users.isEmpty()) "এখনো কোনো নিবন্ধিত ব্যবহারকারী নেই।" else "খোঁজার সাথে কোনো ব্যবহারকারী মেলেনি।",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(18.dp)
+                    )
+                }
+            }
+        }
+        items(filteredUsers, key = { it.userId }) { user ->
             val mode = AlertMode.fromRaw(user.alertMode)
             val isExpired = user.isPaidExpired()
             Surface(
@@ -721,6 +1052,13 @@ private fun AdminUsersAndSheetTab(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    if (user.paymentTrxId.isNotBlank()) {
+                        Text(
+                            "TrxID: ${user.paymentTrxId} (${user.paymentMethod})",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                     if (user.paidExpiresAt != null) {
                         val expiryText = PrizeMatcher.formatExpiryDateBn(user.paidExpiresAt)
                         Text(
