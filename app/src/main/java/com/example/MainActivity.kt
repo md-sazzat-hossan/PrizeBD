@@ -208,6 +208,7 @@ private fun PrizeBondAppRoot(repository: PrizeBondRepository) {
             )
             LaunchedEffect(uid) {
                 vm.observeMatchesWith(appViewModel.drawsState)
+                vm.observeMarketplaceAlerts(appViewModel.marketplaceState)
             }
             vm
         }

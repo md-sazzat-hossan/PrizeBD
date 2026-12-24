@@ -85,7 +85,7 @@ class AppViewModel(
     val marketplaceState: StateFlow<UiState<List<MarketplaceListing>>> = _signedInUid
         .flatMapLatest { uid ->
             if (uid.isNullOrBlank()) {
-                flowOf<UiState<List<MarketplaceListing>>>(UiState.Success(emptyList()))
+                flowOf<UiState<List<MarketplaceListing>>>(UiState.Loading)
             } else {
                 repository.observeActiveListings()
                     .map<List<MarketplaceListing>, UiState<List<MarketplaceListing>>> { UiState.Success(it) }

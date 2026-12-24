@@ -164,6 +164,61 @@ class UserVaultViewModel(
         }
     }
 
+    fun observeMarketplaceAlerts(marketplaceFlow: StateFlow<UiState<List<MarketplaceListing>>>) {
+        viewModelScope.launch {
+            val prefs = appContext.getSharedPreferences("prizebd_market_alerts", Context.MODE_PRIVATE)
+            val seededKey = "seeded_$uid"
+            val seenKey = "seen_ids_$uid"
+            marketplaceFlow.collect { state ->
+                if (state !is UiState.Success) return@collect
+                val listings = state.data
+                val seenIds = prefs.getStringSet(seenKey, emptySet())?.toMutableSet() ?: mutableSetOf()
+                if (!prefs.getBoolean(seededKey, false)) {
+                    seenIds.addAll(listings.map { it.id })
+                    prefs.edit()
+                        .putBoolean(seededKey, true)
+                        .putStringSet(seenKey, seenIds)
+                        .apply()
+                    return@collect
+                }
+                val newListings = listings.filter { it.id.isNotBlank() && it.id !in seenIds && it.sellerUid != uid }
+                val ownNewIds = listings.filter { it.id.isNotBlank() && it.id !in seenIds && it.sellerUid == uid }.map { it.id }
+                if (ownNewIds.isNotEmpty()) {
+                    seenIds.addAll(ownNewIds)
+                }
+                if (newListings.isNotEmpty()) {
+                    newListings.forEach { listing ->
+                        seenIds.add(listing.id)
+                        val title = "কেনাবেচায় নতুন বিজয়ী বন্ড বিজ্ঞাপন!"
+                        val message = "${PrizeMatcher.toBengaliDigits(listing.drawNumber.toString())} তম ড্র-এর ${listing.prizeRank} বিজয়ী বন্ড (${listing.bondNumber}) বিক্রয়ের জন্য পোস্ট হয়েছে। বিক্রয়মূল্য: ${PrizeMatcher.formatBdt(listing.askingPrice)}।"
+                        val safeId = "market_${listing.id}".replace(Regex("[^a-zA-Z0-9_\\-]"), "_").take(120)
+                        NotificationHelper.showMarketplaceNotification(
+                            context = appContext,
+                            title = title,
+                            message = message,
+                            notifId = 2000 + (safeId.hashCode() and 0x7FFFFFFF) % 10000
+                        )
+                        launch {
+                            repository.addNotification(
+                                targetUid = uid,
+                                title = title,
+                                message = message,
+                                category = "SYSTEM",
+                                docId = safeId
+                            )
+                        }
+                    }
+                    // Keep the persisted set compact
+                    val capped = seenIds.toList().takeLast(200).toSet()
+                    prefs.edit().putStringSet(seenKey, capped).apply()
+                } else if (ownNewIds.isNotEmpty()) {
+                    val capped = seenIds.toList().takeLast(200).toSet()
+                    prefs.edit().putStringSet(seenKey, capped).apply()
+                }
+            }
+        }
+    }
+
     fun addBonds(rawInput: String, series: String, note: String, onDone: () -> Unit = {}) {
         val parsed = PrizeMatcher.parseBondInput(rawInput)
         if (parsed.isEmpty()) {
