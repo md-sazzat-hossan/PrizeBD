@@ -13,8 +13,8 @@ import java.util.concurrent.TimeUnit
 object GoogleSheetSync {
     private val client = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(25, TimeUnit.SECONDS)
-        .writeTimeout(25, TimeUnit.SECONDS)
+        .readTimeout(20, TimeUnit.SECONDS)
+        .writeTimeout(20, TimeUnit.SECONDS)
         .build()
 
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
@@ -45,14 +45,12 @@ object GoogleSheetSync {
 
     suspend fun pushUsersToSheet(
         webhookUrl: String,
-        rows: List<SheetExportRow>,
-        apiKey: String = ""
+        rows: List<SheetExportRow>
     ): Result<Int> = withContext(Dispatchers.IO) {
         val trimmed = webhookUrl.trim()
         if (!trimmed.startsWith("https://")) {
             return@withContext Result.failure(IllegalArgumentException("শুধুমাত্র নিরাপদ https:// Apps Script URL ব্যবহার করুন।"))
         }
-        val cleanKey = apiKey.trim()
         try {
             val usersJson = JSONArray()
             rows.forEach { row ->
@@ -66,54 +64,21 @@ object GoogleSheetSync {
                         put("paidExpiresAt", row.paidExpiresAt)
                         put("paymentMethod", row.paymentMethod)
                         put("trxId", row.trxId)
-                        put("bondCount", row.bondCount)
                         put("bondNumbers", row.bondNumbers)
                     }
                 )
             }
-            val payload = JSONObject().apply {
-                put("action", "syncUsers")
-                if (cleanKey.isNotEmpty()) {
-                    put("apiKey", cleanKey)
-                }
-                put("users", usersJson)
-            }
-            val body = payload.toString().toRequestBody(jsonMediaType)
+            val body = JSONObject().put("users", usersJson).toString().toRequestBody(jsonMediaType)
             val request = Request.Builder()
                 .url(trimmed)
                 .post(body)
                 .build()
             client.newCall(request).execute().use { response ->
-                val rawBody = response.body?.string().orEmpty().trim()
-                if (!response.isSuccessful) {
-                    return@withContext Result.failure(
-                        RuntimeException("সিঙ্ক ব্যর্থ (HTTP ${response.code})")
-                    )
+                if (response.isSuccessful) {
+                    Result.success(rows.size)
+                } else {
+                    Result.failure(RuntimeException("সিঙ্ক ব্যর্থ (HTTP ${response.code})"))
                 }
-                if (rawBody.startsWith("<")) {
-                    return@withContext Result.failure(
-                        RuntimeException("Apps Script সঠিক JSON উত্তর দেয়নি। Deploy → Web App → Who has access: Anyone নিশ্চিত করুন।")
-                    )
-                }
-                if (rawBody.isNotEmpty()) {
-                    try {
-                        val json = JSONObject(rawBody)
-                        if (json.has("ok") && !json.optBoolean("ok", true)) {
-                            val err = json.optString("error").ifBlank { "অজানা Apps Script ত্রুটি" }
-                            val hint = if (err.contains("Unauthorized", ignoreCase = true)) {
-                                " (Script Properties-এর API_KEY মিলিয়ে দেখুন)"
-                            } else {
-                                ""
-                            }
-                            return@withContext Result.failure(RuntimeException("সিঙ্ক ব্যর্থ: $err$hint"))
-                        }
-                        val count = if (json.has("count")) json.optInt("count", rows.size) else rows.size
-                        return@withContext Result.success(count)
-                    } catch (_: Exception) {
-                        // Fall through to HTTP success when a legacy endpoint returns plain text.
-                    }
-                }
-                Result.success(rows.size)
             }
         } catch (e: Exception) {
             Result.failure(e)
@@ -142,35 +107,10 @@ object GoogleSheetSync {
         return sb.toString()
     }
 
-    fun buildTsv(rows: List<SheetExportRow>): String {
-        val sb = StringBuilder()
-        sb.appendLine("User ID\tName\tEmail\tMobile\tAlert Mode\tPaid Expires\tPayment\tTrxID\tBond Count\tBond Numbers")
-        rows.forEach { row ->
-            sb.appendLine(
-                listOf(
-                    row.userId,
-                    row.name,
-                    row.email,
-                    row.phone,
-                    row.alertMode,
-                    row.paidExpiresAt,
-                    row.paymentMethod,
-                    row.trxId,
-                    row.bondCount.toString(),
-                    row.bondNumbers
-                ).joinToString("\t") { sanitizeTsv(it) }
-            )
-        }
-        return sb.toString()
-    }
-
     private fun escapeCsv(value: String): String {
         val escaped = value.replace("\"", "\"\"")
         return "\"$escaped\""
     }
-
-    private fun sanitizeTsv(value: String): String =
-        value.replace("\t", " ").replace("\r", " ").replace("\n", " ").trim()
 }
 
 data class SheetExportRow(

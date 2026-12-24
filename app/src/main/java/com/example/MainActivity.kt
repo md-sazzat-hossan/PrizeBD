@@ -75,6 +75,8 @@ import com.example.ui.theme.PrizeBondTheme
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 private data class NavTab(
     val label: String,
@@ -94,7 +96,6 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        NotificationHelper.ensureChannel(this)
         val repository = PrizeBondRepository(applicationContext)
         setContent {
             PrizeBondTheme {
@@ -108,8 +109,13 @@ class MainActivity : ComponentActivity() {
 private fun PrizeBondAppRoot(repository: PrizeBondRepository) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val credentialManager = remember(context) { CredentialManager.create(context) }
     val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(context) {
+        withContext(Dispatchers.IO) {
+            NotificationHelper.ensureChannel(context.applicationContext)
+        }
+    }
 
     val appViewModel: AppViewModel = viewModel(
         factory = viewModelFactory {
@@ -361,7 +367,7 @@ private fun PrizeBondAppRoot(repository: PrizeBondRepository) {
                                 onAuthError = { msg -> appViewModel.showMessage(msg) },
                                 onSignOut = {
                                     signOut(
-                                        credentialManager = credentialManager,
+                                        credentialManager = CredentialManager.create(context),
                                         scope = scope,
                                         onSignOutComplete = {
                                             showingAdminPanel = false

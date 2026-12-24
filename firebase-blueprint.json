@@ -131,12 +131,10 @@
     },
     "AdminSyncConfig": {
       "title": "AdminSyncConfig",
-      "description": "Private admin-only Google Apps Script webhook URL, API key, and optional custom script code for Google Sheets sync.",
+      "description": "Private admin-only Google Apps Script webhook URL for Google Sheets sync.",
       "type": "object",
       "properties": {
         "sheetWebhookUrl": { "type": "string", "description": "HTTPS Google Apps Script Web App URL." },
-        "sheetApiKey": { "type": "string", "description": "Optional API_KEY matching Apps Script Properties for v2.0 backend." },
-        "customAppsScript": { "type": "string", "description": "Optional admin-customized Google Apps Script source code (up to 60000 chars)." },
         "updatedAt": { "type": "string", "format": "date-time", "description": "Written using FieldValue.serverTimestamp()." }
       },
       "required": ["sheetWebhookUrl", "updatedAt"]

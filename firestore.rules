@@ -142,8 +142,6 @@ service cloud.firestore {
       return data.sheetWebhookUrl is string &&
              data.sheetWebhookUrl.size() <= 500 &&
              (data.sheetWebhookUrl == '' || data.sheetWebhookUrl.matches('^https://.*')) &&
-             (!('sheetApiKey' in data) || isBoundedString(data.sheetApiKey, 0, 160)) &&
-             (!('customAppsScript' in data) || isBoundedString(data.customAppsScript, 0, 60000)) &&
              isValidTimestamp(data.updatedAt);
     }
 
@@ -295,7 +293,7 @@ service cloud.firestore {
       allow get, list: if isAdmin();
       allow create, update: if isValidId(configId) && isAdmin() &&
                                incoming().keys().hasAll(['sheetWebhookUrl', 'updatedAt']) &&
-                               incoming().keys().hasOnly(['sheetWebhookUrl', 'sheetApiKey', 'customAppsScript', 'updatedAt']) &&
+                               incoming().keys().hasOnly(['sheetWebhookUrl', 'updatedAt']) &&
                                isValidAdminSyncConfig(incoming());
       allow delete: if isValidId(configId) && isAdmin();
     }

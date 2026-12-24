@@ -10,14 +10,15 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.Query
-import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
 import java.util.Date
@@ -57,6 +58,7 @@ class PrizeBondRepository(private val db: FirebaseFirestore) {
                 unwrapFirestoreError(error, OperationType.LIST, "draws")
                 throw error
             }
+            .flowOn(Dispatchers.IO)
 
     fun observeAllDrawsForAdmin(): Flow<List<PrizeDraw>> = flow {
         val uid = requireUserId()
@@ -92,6 +94,7 @@ class PrizeBondRepository(private val db: FirebaseFirestore) {
                 unwrapFirestoreError(error, OperationType.GET, "app_config/public")
                 throw error
             }
+            .flowOn(Dispatchers.IO)
 
     suspend fun fetchLatestPublicConfigFromServer(): Result<PublicAppConfig> {
         val path = "app_config/public"
@@ -834,9 +837,8 @@ class PrizeBondRepository(private val db: FirebaseFirestore) {
         }
     }
 
-    suspend fun saveAdminSyncConfig(webhookUrl: String, apiKey: String = ""): Result<Unit> {
+    suspend fun saveAdminSyncConfig(webhookUrl: String): Result<Unit> {
         val clean = webhookUrl.trim().take(500)
-        val cleanKey = apiKey.trim().take(160)
         if (clean.isNotEmpty() && !clean.startsWith("https://")) {
             return Result.failure(IllegalArgumentException("শুধুমাত্র নিরাপদ https:// URL ব্যবহার করুন।"))
         }
@@ -846,48 +848,8 @@ class PrizeBondRepository(private val db: FirebaseFirestore) {
             db.collection("admin_config").document("sync").set(
                 mapOf(
                     "sheetWebhookUrl" to clean,
-                    "sheetApiKey" to cleanKey,
                     "updatedAt" to FieldValue.serverTimestamp()
-                ),
-                SetOptions.merge()
-            ).await()
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.WRITE, path)
-            Result.failure(e)
-        }
-    }
-
-    suspend fun saveCustomAppsScript(
-        scriptCode: String,
-        currentWebhookUrl: String = "",
-        currentApiKey: String = ""
-    ): Result<Unit> {
-        if (scriptCode.length > 60_000) {
-            return Result.failure(
-                IllegalArgumentException("স্ক্রিপ্ট কোড অনেক বড় (সর্বোচ্চ ৬০,০০০ অক্ষর)।")
-            )
-        }
-        val cleanUrl = currentWebhookUrl.trim().take(500)
-        val cleanKey = currentApiKey.trim().take(160)
-        val normalized = if (scriptCode.trim() == GoogleSheetSync.APPS_SCRIPT_TEMPLATE.trim()) {
-            ""
-        } else {
-            scriptCode
-        }
-        val path = "admin_config/sync"
-        return try {
-            requireUserId()
-            db.collection("admin_config").document("sync").set(
-                mapOf(
-                    "sheetWebhookUrl" to cleanUrl,
-                    "sheetApiKey" to cleanKey,
-                    "customAppsScript" to normalized,
-                    "updatedAt" to FieldValue.serverTimestamp()
-                ),
-                SetOptions.merge()
+                )
             ).await()
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -936,11 +898,7 @@ class PrizeBondRepository(private val db: FirebaseFirestore) {
         }
     }
 
-    suspend fun syncSingleUserToWebhook(
-        webhookUrl: String,
-        uid: String,
-        apiKey: String = ""
-    ): Result<Int> {
+    suspend fun syncSingleUserToWebhook(webhookUrl: String, uid: String): Result<Int> {
         if (webhookUrl.isBlank() || !webhookUrl.startsWith("https://")) {
             return Result.failure(IllegalArgumentException("Webhook URL কনফিগার করা নেই"))
         }
@@ -951,8 +909,8 @@ class PrizeBondRepository(private val db: FirebaseFirestore) {
             val bondsSnap = db.collection("users").document(uid).collection("bonds").get().await()
             val bondNums = bondsSnap.toObjects(SavedBond::class.java).map { it.bondNumber }.sorted().joinToString(" ")
             GoogleSheetSync.pushUsersToSheet(
-                webhookUrl = webhookUrl,
-                rows = listOf(
+                webhookUrl,
+                listOf(
                     SheetExportRow(
                         userId = profile.userId,
                         name = profile.displayName,
@@ -965,8 +923,7 @@ class PrizeBondRepository(private val db: FirebaseFirestore) {
                         bondCount = bondsSnap.size().toLong(),
                         bondNumbers = bondNums
                     )
-                ),
-                apiKey = apiKey
+                )
             )
         } catch (e: Exception) {
             Result.failure(e)
