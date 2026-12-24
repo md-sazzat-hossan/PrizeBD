@@ -67,6 +67,7 @@ import com.example.ui.components.AppUpdateDialog
 import com.example.ui.screens.AdminPanelScreen
 import com.example.ui.screens.BondVaultScreen
 import com.example.ui.screens.DrawsAndPortalScreen
+import com.example.ui.screens.MarketplaceAuthGateScreen
 import com.example.ui.screens.MarketplaceScreen
 import com.example.ui.screens.PrizeCheckScreen
 import com.example.ui.screens.VaultAuthGateScreen
@@ -131,6 +132,10 @@ private fun PrizeBondAppRoot(repository: PrizeBondRepository) {
         }
         Firebase.auth.addAuthStateListener(listener)
         onDispose { Firebase.auth.removeAuthStateListener(listener) }
+    }
+
+    LaunchedEffect(currentUser?.uid) {
+        appViewModel.setSignedInUid(currentUser?.uid)
     }
 
     val isAdmin = currentUser?.let {
@@ -339,24 +344,35 @@ private fun PrizeBondAppRoot(repository: PrizeBondRepository) {
                                     onDeleteBond = vaultViewModel::deleteBond,
                                     onSavePhone = vaultViewModel::savePhone,
                                     onSubmitPaidMode = vaultViewModel::submitPaidMode,
+                                    onApplyReferralCode = vaultViewModel::applyReferralCode,
+                                    onClaimReferralReward = vaultViewModel::claimReferralReward,
                                     onMarkNotificationRead = vaultViewModel::markNotificationRead
                                 )
                             }
 
-                            2 -> MarketplaceScreen(
-                                listingsState = marketplaceState,
-                                myListings = myListings,
-                                currentUserId = currentUser?.uid,
-                                defaultSellerName = profile?.displayName ?: currentUser?.displayName.orEmpty(),
-                                defaultSellerPhone = profile?.phone.orEmpty(),
-                                onCreateListing = appViewModel::createMarketplaceListing,
-                                onMarkSold = appViewModel::markListingSold,
-                                onDeleteListing = appViewModel::deleteListing,
-                                onRequireSignIn = {
-                                    selectedTab = 1
-                                    appViewModel.showMessage("বিজ্ঞাপন দিতে অনুগ্রহ করে Google সাইন-ইন করুন।")
-                                }
-                            )
+                            2 -> if (currentUser == null) {
+                                MarketplaceAuthGateScreen(
+                                    onAuthSuccess = {
+                                        currentUser = Firebase.auth.currentUser
+                                        appViewModel.showMessage("স্বাগতম! এখন আপনি কেনাবেচা ফিচার ব্যবহার করতে পারবেন।")
+                                    },
+                                    onAuthError = { msg -> appViewModel.showMessage(msg) }
+                                )
+                            } else {
+                                MarketplaceScreen(
+                                    listingsState = marketplaceState,
+                                    myListings = myListings,
+                                    currentUserId = currentUser?.uid,
+                                    defaultSellerName = profile?.displayName ?: currentUser?.displayName.orEmpty(),
+                                    defaultSellerPhone = profile?.phone.orEmpty(),
+                                    onCreateListing = appViewModel::createMarketplaceListing,
+                                    onMarkSold = appViewModel::markListingSold,
+                                    onDeleteListing = appViewModel::deleteListing,
+                                    onRequireSignIn = {
+                                        appViewModel.showMessage("বিজ্ঞাপন দিতে অনুগ্রহ করে Google সাইন-ইন করুন।")
+                                    }
+                                )
+                            }
 
                             3 -> DrawsAndPortalScreen(
                                 drawsState = drawsState,

@@ -262,8 +262,11 @@ test("Marketplace & Paid Requests: ownership and status enforcement", async () =
     })
   );
 
-  await assertSucceeds(
+  await assertFails(
     guestDb.collection("marketplace").where("status", "==", "ACTIVE").get()
+  );
+  await assertSucceeds(
+    bobDb.collection("marketplace").where("status", "==", "ACTIVE").get()
   );
   await assertFails(
     bobDb.collection("marketplace").doc("l1").update({
@@ -303,6 +306,140 @@ test("Marketplace & Paid Requests: ownership and status enforcement", async () =
       status: "APPROVED",
       adminNote: "Verified",
       updatedAt: new Date(Date.now() - 500),
+    })
+  );
+});
+
+test("Referral mode: unique code, one-time atomic redemption, and 10-referral reward unlock", async () => {
+  const past = new Date(Date.now() - 5000);
+  const nowSafe = new Date(Date.now() - 1000);
+  const oneYearLater = new Date(Date.now() + 365 * 24 * 60 * 60 * 1000);
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await db.collection("users").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      displayName: "Alice",
+      email: "alice@example.com",
+      phone: "",
+      alertMode: "FREE",
+      paymentMethod: "NONE",
+      paymentTrxId: "",
+      paymentAmount: 0,
+      bondCount: 0,
+      createdAt: past,
+      updatedAt: past,
+    });
+    await db.collection("users").doc(BOB_UID).set({
+      userId: BOB_UID,
+      displayName: "Bob",
+      email: "bob@example.com",
+      phone: "",
+      alertMode: "FREE",
+      paymentMethod: "NONE",
+      paymentTrxId: "",
+      paymentAmount: 0,
+      bondCount: 0,
+      createdAt: past,
+      updatedAt: past,
+    });
+  });
+
+  // Alice creates her unique referral code
+  await assertSucceeds(
+    aliceDb.collection("referral_codes").doc("PBALICE1").set({
+      code: "PBALICE1",
+      ownerUid: ALICE_UID,
+      createdAt: nowSafe,
+    })
+  );
+  // Bob cannot overwrite Alice's code
+  await assertFails(
+    bobDb.collection("referral_codes").doc("PBALICE1").set({
+      code: "PBALICE1",
+      ownerUid: BOB_UID,
+      createdAt: nowSafe,
+    })
+  );
+
+  // Alice cannot self-refer
+  await assertFails(
+    aliceDb.collection("referrals").doc(ALICE_UID).set({
+      referredUid: ALICE_UID,
+      referrerUid: ALICE_UID,
+      referralCode: "PBALICE1",
+      createdAt: nowSafe,
+    })
+  );
+
+  // Alice cannot inflate her own referralCount or claim reward at 0 referrals
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      referralCount: 10,
+      updatedAt: nowSafe,
+    })
+  );
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      alertMode: "PAID_ACTIVE",
+      paidExpiresAt: oneYearLater,
+      referralRewardsClaimed: 1,
+      updatedAt: nowSafe,
+    })
+  );
+
+  // Bob redeems Alice's referral code atomically
+  const bobBatch = bobDb.batch();
+  bobBatch.set(bobDb.collection("referrals").doc(BOB_UID), {
+    referredUid: BOB_UID,
+    referrerUid: ALICE_UID,
+    referralCode: "PBALICE1",
+    createdAt: nowSafe,
+  });
+  bobBatch.update(bobDb.collection("users").doc(BOB_UID), {
+    referredByCode: "PBALICE1",
+    updatedAt: nowSafe,
+  });
+  bobBatch.update(bobDb.collection("users").doc(ALICE_UID), {
+    referralCount: 1,
+    updatedAt: nowSafe,
+  });
+  await assertSucceeds(bobBatch.commit());
+
+  // Bob cannot redeem a second time
+  await assertFails(
+    bobDb.collection("referrals").doc(BOB_UID).set({
+      referredUid: BOB_UID,
+      referrerUid: ALICE_UID,
+      referralCode: "PBALICE1",
+      createdAt: nowSafe,
+    })
+  );
+
+  // Once Alice reaches 10 verified referrals, she can claim 1-year PAID_ACTIVE
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await ctx.firestore().collection("users").doc(ALICE_UID).update({
+      referralCount: 10,
+      updatedAt: nowSafe,
+    });
+  });
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      alertMode: "PAID_ACTIVE",
+      paidExpiresAt: oneYearLater,
+      referralRewardsClaimed: 1,
+      updatedAt: new Date(Date.now() - 200),
+    })
+  );
+  // Cannot claim a second reward until reaching 20 referrals
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      alertMode: "PAID_ACTIVE",
+      paidExpiresAt: oneYearLater,
+      referralRewardsClaimed: 2,
+      updatedAt: new Date(Date.now() - 100),
     })
   );
 });

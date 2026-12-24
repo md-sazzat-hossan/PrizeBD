@@ -14,7 +14,11 @@
         "paymentTrxId": { "type": "string", "description": "bKash or Rocket transaction ID for Paid Mode." },
         "paymentAmount": { "type": "integer", "description": "Amount paid in BDT." },
         "bondCount": { "type": "integer", "description": "Total saved prize bond numbers." },
-        "paidExpiresAt": { "type": "string", "format": "date-time", "description": "1-year Paid Mode expiration timestamp set by Admin." },
+        "paidExpiresAt": { "type": "string", "format": "date-time", "description": "1-year Paid Mode expiration timestamp set by Admin or 10-referral reward." },
+        "referralCode": { "type": "string", "description": "User unique shareable referral code (e.g. PB8K3M2Q)." },
+        "referredByCode": { "type": "string", "description": "Referral code redeemed by this user (one-time)." },
+        "referralCount": { "type": "integer", "description": "Verified unique users referred by this user." },
+        "referralRewardsClaimed": { "type": "integer", "description": "Number of 10-referral 1-year Paid Mode rewards claimed." },
         "createdAt": { "type": "string", "format": "date-time", "description": "Written using FieldValue.serverTimestamp()." },
         "updatedAt": { "type": "string", "format": "date-time", "description": "Written using FieldValue.serverTimestamp()." }
       },
@@ -148,6 +152,29 @@
         "createdAt": { "type": "string", "format": "date-time", "description": "Written using FieldValue.serverTimestamp()." }
       },
       "required": ["email"]
+    },
+    "ReferralCode": {
+      "title": "ReferralCode",
+      "description": "Public-to-signed-in lookup mapping a referral code to its owner UID without exposing PII.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "description": "Unique uppercase alphanumeric referral code." },
+        "ownerUid": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Written using FieldValue.serverTimestamp()." }
+      },
+      "required": ["code", "ownerUid", "createdAt"]
+    },
+    "Referral": {
+      "title": "Referral",
+      "description": "One-time referral redemption record keyed by the referred user's UID.",
+      "type": "object",
+      "properties": {
+        "referredUid": { "type": "string", "description": "Firebase Auth UID of the new user who redeemed the code." },
+        "referrerUid": { "type": "string", "description": "Firebase Auth UID of the user who shared the code." },
+        "referralCode": { "type": "string", "description": "Redeemed referral code." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Written using FieldValue.serverTimestamp()." }
+      },
+      "required": ["referredUid", "referrerUid", "referralCode", "createdAt"]
     }
   },
   "firestore": {
@@ -169,7 +196,7 @@
     },
     "/marketplace/{listingId}": {
       "schema": { "$ref": "#/entities/MarketplaceListing" },
-      "description": "Winning prize bond buy/sell listings."
+      "description": "Winning prize bond buy/sell listings (Google Sign-In required)."
     },
     "/paid_requests/{requestId}": {
       "schema": { "$ref": "#/entities/PaidRequest" },
@@ -186,6 +213,14 @@
     "/admins/{adminUid}": {
       "schema": { "$ref": "#/entities/AdminRole" },
       "description": "Trusted admin role registry."
+    },
+    "/referral_codes/{code}": {
+      "schema": { "$ref": "#/entities/ReferralCode" },
+      "description": "Referral code to owner UID lookup map."
+    },
+    "/referrals/{referredUid}": {
+      "schema": { "$ref": "#/entities/Referral" },
+      "description": "One-time referral redemption records."
     }
   }
 }

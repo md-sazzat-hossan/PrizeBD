@@ -55,6 +55,10 @@ service cloud.firestore {
              (!('paymentAmount' in data) || (data.paymentAmount is int && data.paymentAmount >= 0 && data.paymentAmount <= 100000)) &&
              (!('bondCount' in data) || (data.bondCount is int && data.bondCount >= 0 && data.bondCount <= 10000)) &&
              (!('paidExpiresAt' in data) || data.paidExpiresAt == null || data.paidExpiresAt is timestamp) &&
+             (!('referralCode' in data) || isBoundedString(data.referralCode, 0, 20)) &&
+             (!('referredByCode' in data) || isBoundedString(data.referredByCode, 0, 20)) &&
+             (!('referralCount' in data) || (data.referralCount is int && data.referralCount >= 0 && data.referralCount <= 100000)) &&
+             (!('referralRewardsClaimed' in data) || (data.referralRewardsClaimed is int && data.referralRewardsClaimed >= 0 && data.referralRewardsClaimed <= 10000)) &&
              isValidTimestamp(data.createdAt) &&
              isValidTimestamp(data.updatedAt);
     }
@@ -145,6 +149,20 @@ service cloud.firestore {
              isValidTimestamp(data.updatedAt);
     }
 
+    function isValidReferralCode(data) {
+      return data.code is string && data.code.matches('^[A-Z0-9]{4,20}$') &&
+             isBoundedString(data.ownerUid, 1, 128) &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidReferral(data) {
+      return isBoundedString(data.referredUid, 1, 128) &&
+             isBoundedString(data.referrerUid, 1, 128) &&
+             data.referredUid != data.referrerUid &&
+             data.referralCode is string && data.referralCode.matches('^[A-Z0-9]{4,20}$') &&
+             isValidTimestamp(data.createdAt);
+    }
+
     // --- Collection Rules ---
 
     // Admins registry
@@ -163,7 +181,7 @@ service cloud.firestore {
                        incoming().userId == request.auth.uid &&
                        incoming().alertMode in ['FREE', 'PAID_PENDING'] &&
                        incoming().keys().hasAll(['userId', 'displayName', 'email', 'alertMode', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['userId', 'displayName', 'email', 'phone', 'alertMode', 'paymentMethod', 'paymentTrxId', 'paymentAmount', 'bondCount', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'email', 'phone', 'alertMode', 'paymentMethod', 'paymentTrxId', 'paymentAmount', 'bondCount', 'referralCode', 'createdAt', 'updatedAt']) &&
                        isValidUserProfile(incoming());
       allow update: if isValidId(userId) &&
                        isValidUserProfile(incoming()) &&
@@ -174,7 +192,35 @@ service cloud.firestore {
                          (
                            isOwner(userId) &&
                            incoming().alertMode in ['FREE', 'PAID_PENDING'] &&
-                           incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'phone', 'alertMode', 'paymentMethod', 'paymentTrxId', 'paymentAmount', 'bondCount', 'updatedAt'])
+                           incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'phone', 'alertMode', 'paymentMethod', 'paymentTrxId', 'paymentAmount', 'bondCount', 'referralCode', 'updatedAt'])
+                         ) ||
+                         (
+                           isOwner(userId) &&
+                           existing().get('referredByCode', '') == '' &&
+                           incoming().referredByCode is string &&
+                           incoming().referredByCode.matches('^[A-Z0-9]{4,20}$') &&
+                           existsAfter(/databases/$(database)/documents/referrals/$(request.auth.uid)) &&
+                           getAfter(/databases/$(database)/documents/referrals/$(request.auth.uid)).data.referralCode == incoming().referredByCode &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['referredByCode', 'updatedAt'])
+                         ) ||
+                         (
+                           isOwner(userId) &&
+                           incoming().alertMode == 'PAID_ACTIVE' &&
+                           existing().get('referralCount', 0) >= (existing().get('referralRewardsClaimed', 0) + 1) * 10 &&
+                           incoming().referralRewardsClaimed == existing().get('referralRewardsClaimed', 0) + 1 &&
+                           incoming().paidExpiresAt is timestamp &&
+                           incoming().paidExpiresAt > request.time &&
+                           incoming().paidExpiresAt <= request.time + duration.value(366, 'd') &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['alertMode', 'paidExpiresAt', 'referralRewardsClaimed', 'updatedAt'])
+                         ) ||
+                         (
+                           isSignedIn() &&
+                           request.auth.uid != userId &&
+                           !exists(/databases/$(database)/documents/referrals/$(request.auth.uid)) &&
+                           existsAfter(/databases/$(database)/documents/referrals/$(request.auth.uid)) &&
+                           getAfter(/databases/$(database)/documents/referrals/$(request.auth.uid)).data.referrerUid == userId &&
+                           incoming().referralCount == existing().get('referralCount', 0) + 1 &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['referralCount', 'updatedAt'])
                          )
                        );
       allow delete: if isValidId(userId) && (isOwner(userId) || isAdmin());
@@ -233,10 +279,10 @@ service cloud.firestore {
       allow delete: if isValidId(drawId) && isAdmin();
     }
 
-    // Winning Prize Bond Marketplace
+    // Winning Prize Bond Marketplace (Google Sign-In required)
     match /marketplace/{listingId} {
-      allow get: if isValidId(listingId) && (existing().status == 'ACTIVE' || isAdmin() || (isSignedIn() && existing().sellerUid == request.auth.uid));
-      allow list: if existing().status == 'ACTIVE' || isAdmin() || (isSignedIn() && existing().sellerUid == request.auth.uid);
+      allow get: if isValidId(listingId) && isSignedIn() && (existing().status == 'ACTIVE' || isAdmin() || existing().sellerUid == request.auth.uid);
+      allow list: if isSignedIn() && (existing().status == 'ACTIVE' || isAdmin() || existing().sellerUid == request.auth.uid);
       allow create: if isValidId(listingId) &&
                        isSignedIn() &&
                        incoming().sellerUid == request.auth.uid &&
@@ -296,6 +342,36 @@ service cloud.firestore {
                                incoming().keys().hasOnly(['sheetWebhookUrl', 'updatedAt']) &&
                                isValidAdminSyncConfig(incoming());
       allow delete: if isValidId(configId) && isAdmin();
+    }
+
+    // Referral code lookup registry (no PII)
+    match /referral_codes/{code} {
+      allow get: if isValidId(code) && isSignedIn();
+      allow list: if isAdmin();
+      allow create: if isValidId(code) &&
+                       isSignedIn() &&
+                       incoming().code == code &&
+                       incoming().ownerUid == request.auth.uid &&
+                       !exists(/databases/$(database)/documents/referral_codes/$(code)) &&
+                       incoming().keys().hasAll(['code', 'ownerUid', 'createdAt']) &&
+                       incoming().keys().hasOnly(['code', 'ownerUid', 'createdAt']) &&
+                       isValidReferralCode(incoming());
+      allow update, delete: if isAdmin();
+    }
+
+    // One-time referral redemption records (doc ID = referred user's UID)
+    match /referrals/{referredUid} {
+      allow get: if isValidId(referredUid) && (isOwner(referredUid) || isAdmin() || (isSignedIn() && existing().referrerUid == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && (existing().referrerUid == request.auth.uid || existing().referredUid == request.auth.uid));
+      allow create: if isValidId(referredUid) &&
+                       isOwner(referredUid) &&
+                       incoming().referredUid == request.auth.uid &&
+                       incoming().keys().hasAll(['referredUid', 'referrerUid', 'referralCode', 'createdAt']) &&
+                       incoming().keys().hasOnly(['referredUid', 'referrerUid', 'referralCode', 'createdAt']) &&
+                       isValidReferral(incoming()) &&
+                       exists(/databases/$(database)/documents/referral_codes/$(incoming().referralCode)) &&
+                       get(/databases/$(database)/documents/referral_codes/$(incoming().referralCode)).data.ownerUid == incoming().referrerUid;
+      allow update, delete: if isAdmin();
     }
   }
 }

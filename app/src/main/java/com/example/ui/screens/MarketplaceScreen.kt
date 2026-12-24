@@ -58,6 +58,7 @@ import com.example.data.ListingStatus
 import com.example.data.MarketplaceListing
 import com.example.data.PrizeMatcher
 import com.example.data.UiState
+import com.example.ui.components.GoogleSignInButton
 import com.example.ui.components.SellerContactDialog
 import com.example.ui.components.StatusPill
 import com.example.ui.theme.BondNumberStyle
@@ -68,6 +69,59 @@ import com.example.ui.theme.Gold100
 import com.example.ui.theme.Gold50
 import com.example.ui.theme.Gold600
 import com.example.ui.theme.Gold700
+
+@Composable
+fun MarketplaceAuthGateScreen(
+    onAuthSuccess: () -> Unit,
+    onAuthError: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Surface(
+            shape = RoundedCornerShape(28.dp),
+            color = Gold100,
+            modifier = Modifier.size(96.dp)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = Icons.Rounded.Storefront,
+                    contentDescription = "বিজয়ী প্রাইজবন্ড কেনাবেচা",
+                    tint = Gold700,
+                    modifier = Modifier.size(50.dp)
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(22.dp))
+        Text(
+            text = "বিজয়ী প্রাইজবন্ড কেনাবেচা",
+            style = MaterialTheme.typography.headlineMedium,
+            textAlign = TextAlign.Center
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+            text = "বিজয়ী প্রাইজবন্ডের বিজ্ঞাপন দেখতে, বিক্রি করতে অথবা স্বত্বাধিকারীর সাথে যোগাযোগ করতে Google সাইন-ইন করুন।",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.widthIn(max = 380.dp)
+        )
+        Spacer(modifier = Modifier.height(22.dp))
+        GoogleSignInButton(
+            onAuthSuccess = onAuthSuccess,
+            onAuthError = onAuthError,
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 340.dp)
+                .testTag("marketplace_google_sign_in_button")
+        )
+    }
+}
 
 @Composable
 fun MarketplaceScreen(

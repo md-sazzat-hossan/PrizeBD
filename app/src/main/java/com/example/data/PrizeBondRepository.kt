@@ -206,6 +206,178 @@ class PrizeBondRepository(private val db: FirebaseFirestore) {
         }
     }
 
+    private fun generateDeterministicReferralCode(uid: String, salt: String = ""): String {
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+            .digest("$uid:$salt".toByteArray(Charsets.UTF_8))
+        val alphabet = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+        val chars = CharArray(6) { idx ->
+            val unsigned = digest[idx].toInt() and 0xFF
+            alphabet[unsigned % alphabet.length]
+        }
+        return "PB${String(chars)}"
+    }
+
+    suspend fun ensureReferralCode(): Result<String> {
+        val uid = try {
+            requireUserId()
+        } catch (e: Exception) {
+            return Result.failure(e)
+        }
+        return try {
+            ensureUserProfile()
+            val userRef = db.collection("users").document(uid)
+            val snap = userRef.get().await()
+            val existing = snap.getString("referralCode")?.trim().orEmpty()
+            if (existing.matches(Regex("^[A-Z0-9]{4,20}$"))) {
+                return Result.success(existing)
+            }
+            var chosenCode = generateDeterministicReferralCode(uid)
+            for (attempt in 0..3) {
+                val candidate = if (attempt == 0) chosenCode else generateDeterministicReferralCode(uid, "r$attempt")
+                val codeRef = db.collection("referral_codes").document(candidate)
+                val codeSnap = codeRef.get().await()
+                if (!codeSnap.exists()) {
+                    chosenCode = candidate
+                    val batch = db.batch()
+                    batch.set(
+                        codeRef,
+                        mapOf(
+                            "code" to candidate,
+                            "ownerUid" to uid,
+                            "createdAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                    batch.update(
+                        userRef,
+                        mapOf(
+                            "referralCode" to candidate,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                    batch.commit().await()
+                    return Result.success(candidate)
+                } else if (codeSnap.getString("ownerUid") == uid) {
+                    userRef.update(
+                        mapOf(
+                            "referralCode" to candidate,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    ).await()
+                    return Result.success(candidate)
+                }
+            }
+            Result.failure(IllegalStateException("রেফারেল কোড তৈরি করা যায়নি, আবার চেষ্টা করুন।"))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, "referral_codes")
+            Result.failure(e)
+        }
+    }
+
+    suspend fun applyReferralCode(rawCode: String): Result<String> {
+        val uid = try {
+            requireUserId()
+        } catch (e: Exception) {
+            return Result.failure(e)
+        }
+        val cleanCode = PrizeMatcher.toEnglishDigits(rawCode).trim().uppercase()
+        if (!cleanCode.matches(Regex("^[A-Z0-9]{4,20}$"))) {
+            return Result.failure(IllegalArgumentException("সঠিক রেফারেল কোড লিখুন (যেমন: PB8K3M2Q)।"))
+        }
+        return try {
+            ensureUserProfile()
+            val myReferralRef = db.collection("referrals").document(uid)
+            if (myReferralRef.get().await().exists()) {
+                return Result.failure(IllegalStateException("আপনি ইতিমধ্যে একটি রেফারেল কোড ব্যবহার করেছেন।"))
+            }
+            val codeSnap = db.collection("referral_codes").document(cleanCode).get().await()
+            if (!codeSnap.exists()) {
+                return Result.failure(IllegalArgumentException("এই রেফারেল কোডটি পাওয়া যায়নি।"))
+            }
+            val ownerUid = codeSnap.getString("ownerUid").orEmpty()
+            if (ownerUid.isBlank() || ownerUid == uid) {
+                return Result.failure(IllegalArgumentException("নিজের রেফারেল কোড নিজে ব্যবহার করা যাবে না।"))
+            }
+            val batch = db.batch()
+            batch.set(
+                myReferralRef,
+                mapOf(
+                    "referredUid" to uid,
+                    "referrerUid" to ownerUid,
+                    "referralCode" to cleanCode,
+                    "createdAt" to FieldValue.serverTimestamp()
+                )
+            )
+            batch.update(
+                db.collection("users").document(uid),
+                mapOf(
+                    "referredByCode" to cleanCode,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            )
+            batch.update(
+                db.collection("users").document(ownerUid),
+                mapOf(
+                    "referralCount" to FieldValue.increment(1L),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            )
+            batch.commit().await()
+            Result.success(cleanCode)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, "referrals/$uid")
+            Result.failure(IllegalStateException("রেফারেল কোড প্রয়োগ করা যায়নি। কোডটি সঠিক কিনা যাচাই করুন।", e))
+        }
+    }
+
+    suspend fun claimReferralReward(): Result<Timestamp> {
+        val uid = try {
+            requireUserId()
+        } catch (e: Exception) {
+            return Result.failure(e)
+        }
+        val path = "users/$uid"
+        return try {
+            val userRef = db.collection("users").document(uid)
+            val snap = userRef.get().await()
+            val profile = snap.toObject(UserProfile::class.java)
+                ?: return Result.failure(IllegalStateException("প্রোফাইল পাওয়া যায়নি।"))
+            if (!profile.canClaimReferralReward()) {
+                val needed = (profile.nextReferralTarget() - profile.referralCount).coerceAtLeast(1L)
+                return Result.failure(
+                    IllegalStateException("আরও ${PrizeMatcher.toBengaliDigits(needed.toString())} জনকে রেফারেল করলে পেইড মোড চালু করতে পারবেন।")
+                )
+            }
+            if (profile.isPaidCurrentlyActive()) {
+                return Result.failure(IllegalStateException("আপনার পেইড মোড এখন সক্রিয় আছে। বর্তমান মেয়াদ শেষ হলে ফ্রি ১ বছর সক্রিয় করতে পারবেন।"))
+            }
+            val newExpiry = Timestamp(Date(System.currentTimeMillis() + PrizeMatcher.PAID_VALIDITY_MILLIS))
+            userRef.update(
+                mapOf(
+                    "alertMode" to AlertMode.PAID_ACTIVE.name,
+                    "paidExpiresAt" to newExpiry,
+                    "referralRewardsClaimed" to (profile.referralRewardsClaimed + 1L),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            addNotification(
+                targetUid = uid,
+                title = "অভিনন্দন! রেফারেল পুরস্কার সক্রিয় হয়েছে",
+                message = "১০ জন রেফারেল সম্পন্ন হওয়ায় ১ বছরের জন্য (মেয়াদ: ${PrizeMatcher.formatExpiryDateBn(newExpiry)}) পেইড মোডের SMS ও ফোন কল অ্যালার্ট সুবিধা বিনামূল্যে চালু হয়েছে।",
+                category = "PAYMENT"
+            )
+            Result.success(newExpiry)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
     // --- Saved Bonds ---
     fun observeUserBonds(uid: String): Flow<List<SavedBond>> = flow {
         require(uid.isNotBlank())
@@ -453,18 +625,27 @@ class PrizeBondRepository(private val db: FirebaseFirestore) {
     }
 
     // --- Marketplace (Winning Bond Buy/Sell) ---
-    fun observeActiveListings(): Flow<List<MarketplaceListing>> =
-        db.collection("marketplace")
-            .whereEqualTo("status", ListingStatus.ACTIVE.name)
-            .snapshots()
-            .map { snap ->
-                snap.toObjects(MarketplaceListing::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-                    .sortedByDescending { it.createdAt?.seconds ?: 0L }
-            }
-            .catch { error ->
-                unwrapFirestoreError(error, OperationType.LIST, "marketplace")
-                throw error
-            }
+    fun observeActiveListings(): Flow<List<MarketplaceListing>> = flow {
+        if (auth.currentUser == null) {
+            emit(emptyList())
+            return@flow
+        }
+        emitAll(
+            db.collection("marketplace")
+                .whereEqualTo("status", ListingStatus.ACTIVE.name)
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(MarketplaceListing::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .sortedByDescending { it.createdAt?.seconds ?: 0L }
+                }
+                .catch { error ->
+                    if (auth.currentUser != null) {
+                        unwrapFirestoreError(error, OperationType.LIST, "marketplace")
+                    }
+                    throw error
+                }
+        )
+    }
 
     fun observeMyListings(uid: String): Flow<List<MarketplaceListing>> = flow {
         require(uid.isNotBlank())

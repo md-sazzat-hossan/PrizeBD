@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import android.Manifest
+import android.content.Intent
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -26,15 +27,19 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.CardGiftcard
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PhoneInTalk
 import androidx.compose.material.icons.rounded.Savings
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
@@ -42,6 +47,7 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -154,15 +160,19 @@ fun BondVaultScreen(
     onDeleteBond: (String) -> Unit,
     onSavePhone: (String) -> Unit,
     onSubmitPaidMode: (String, PaymentMethod, String, Long, () -> Unit) -> Unit,
+    onApplyReferralCode: (String, () -> Unit) -> Unit,
+    onClaimReferralReward: (() -> Unit) -> Unit,
     onMarkNotificationRead: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     var showAddDialog by remember { mutableStateOf(false) }
     var showPaidForm by remember { mutableStateOf(false) }
+    var showReferralPanel by remember { mutableStateOf(false) }
     var phoneInput by remember(profile?.phone) { mutableStateOf(profile?.phone.orEmpty()) }
     var selectedMethod by remember { mutableStateOf(PaymentMethod.BKASH) }
     var trxInput by remember { mutableStateOf("") }
+    var friendCodeInput by remember { mutableStateOf("") }
 
     val notifPermLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -178,6 +188,11 @@ fun BondVaultScreen(
     val isPaidActive = profile?.isPaidCurrentlyActive() == true
     val isPaidExpired = profile?.isPaidExpired() == true
     val remainingDays = profile?.remainingPaidDays() ?: 0L
+    val referralCount = profile?.referralCount ?: 0L
+    val referralProgress = profile?.referralProgressTowardNextReward() ?: 0L
+    val canClaimReferral = profile?.canClaimReferralReward() == true
+    val myReferralCode = profile?.referralCode.orEmpty()
+    val referredByCode = profile?.referredByCode.orEmpty()
     val bonds = (bondsState as? UiState.Success)?.data.orEmpty()
     val winningSet = matches.map { it.bondNumber }.toSet()
 
@@ -254,32 +269,38 @@ fun BondVaultScreen(
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Surface(
-                                onClick = { showPaidForm = false },
+                                onClick = {
+                                    showPaidForm = false
+                                    showReferralPanel = false
+                                },
                                 shape = RoundedCornerShape(14.dp),
-                                color = if (!showPaidForm && !isPaidActive) Emerald50 else MaterialTheme.colorScheme.surfaceVariant,
+                                color = if (!showPaidForm && !showReferralPanel && !isPaidActive) Emerald50 else MaterialTheme.colorScheme.surfaceVariant,
                                 border = BorderStroke(
                                     1.dp,
-                                    if (!showPaidForm) Emerald800 else MaterialTheme.colorScheme.outlineVariant
+                                    if (!showPaidForm && !showReferralPanel) Emerald800 else MaterialTheme.colorScheme.outlineVariant
                                 ),
                                 modifier = Modifier
                                     .weight(1f)
                                     .testTag("free_mode_card")
                             ) {
                                 Column(
-                                    modifier = Modifier.padding(12.dp),
+                                    modifier = Modifier.padding(10.dp),
                                     verticalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
                                     Icon(Icons.Rounded.Email, contentDescription = null, tint = Emerald800, modifier = Modifier.size(20.dp))
-                                    Text("ফ্রি মোড", style = MaterialTheme.typography.titleSmall, color = Emerald900)
-                                    Text("ইমেইল ও পুশ নোটিফিকেশন", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text("ফ্রি মোড", style = MaterialTheme.typography.titleSmall, color = Emerald900, maxLines = 1)
+                                    Text("ইমেইল ও পুশ", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
                                 }
                             }
 
                             Surface(
-                                onClick = { showPaidForm = !showPaidForm },
+                                onClick = {
+                                    showPaidForm = !showPaidForm
+                                    if (showPaidForm) showReferralPanel = false
+                                },
                                 shape = RoundedCornerShape(14.dp),
                                 color = when {
                                     isPaidExpired -> Crimson100.copy(alpha = 0.45f)
@@ -299,7 +320,7 @@ fun BondVaultScreen(
                                     .testTag("paid_mode_card")
                             ) {
                                 Column(
-                                    modifier = Modifier.padding(12.dp),
+                                    modifier = Modifier.padding(10.dp),
                                     verticalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
                                     Icon(
@@ -309,15 +330,239 @@ fun BondVaultScreen(
                                         modifier = Modifier.size(20.dp)
                                     )
                                     Text(
-                                        "পেইড মোড (১ বছর • ৳${PrizeMatcher.toBengaliDigits(publicConfig.paidModeFee.toString())})",
+                                        "পেইড মোড",
                                         style = MaterialTheme.typography.titleSmall,
-                                        color = if (isPaidExpired) Crimson600 else Gold700
+                                        color = if (isPaidExpired) Crimson600 else Gold700,
+                                        maxLines = 1
                                     )
                                     Text(
-                                        "ইমেইল, পুশ, SMS ও ফোন কল • ১ বছর মেয়াদ",
+                                        "৳${PrizeMatcher.toBengaliDigits(publicConfig.paidModeFee.toString())} / ১ বছর",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 2
+                                    )
+                                }
+                            }
+
+                            Surface(
+                                onClick = {
+                                    showReferralPanel = !showReferralPanel
+                                    if (showReferralPanel) showPaidForm = false
+                                },
+                                shape = RoundedCornerShape(14.dp),
+                                color = if (showReferralPanel || canClaimReferral) Emerald100.copy(alpha = 0.65f) else MaterialTheme.colorScheme.surfaceVariant,
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (showReferralPanel || canClaimReferral) Emerald800 else MaterialTheme.colorScheme.outlineVariant
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("referral_mode_card")
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.CardGiftcard,
+                                        contentDescription = null,
+                                        tint = Emerald800,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Text(
+                                        "রেফারেল",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = Emerald900,
+                                        maxLines = 1
+                                    )
+                                    Text(
+                                        "${PrizeMatcher.toBengaliDigits(referralProgress.toString())}/১০ = ফ্রি",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 2
+                                    )
+                                }
+                            }
+                        }
+
+                        AnimatedVisibility(visible = showReferralPanel) {
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = Emerald50,
+                                border = BorderStroke(1.dp, Emerald800.copy(alpha = 0.35f)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "রেফারেল মোড (ফ্রি পেইড সুবিধা)",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = Emerald900
+                                        )
+                                        StatusPill(
+                                            text = "${PrizeMatcher.toBengaliDigits(referralProgress.toString())} / ১০ জন",
+                                            containerColor = if (canClaimReferral) Gold600 else Emerald100,
+                                            contentColor = if (canClaimReferral) Color.White else Emerald900
+                                        )
+                                    }
+
+                                    Text(
+                                        text = "১০ জন বন্ধুকে Google সাইন-ইনসহ এই অ্যাপটি রেফারেল করলে আপনি ১ বছরের পেইড মোডের সুবিধা (SMS ও ফোন কল অ্যালার্ট) বিনামূল্যে পাবেন। মোট সফল রেফারেল: ${PrizeMatcher.toBengaliDigits(referralCount.toString())} জন।",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
+
+                                    LinearProgressIndicator(
+                                        progress = { (referralProgress.toFloat() / UserProfile.REFERRAL_TARGET_COUNT.toFloat()).coerceIn(0f, 1f) },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(8.dp)
+                                            .clip(RoundedCornerShape(8.dp)),
+                                        color = if (canClaimReferral) Gold600 else Emerald800,
+                                        trackColor = Emerald100
+                                    )
+
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = Color.White,
+                                        border = BorderStroke(1.dp, Emerald800.copy(alpha = 0.3f)),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = "আপনার রেফারেল কোড",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                                Text(
+                                                    text = myReferralCode.ifBlank { "তৈরি হচ্ছে..." },
+                                                    style = BondNumberStyle,
+                                                    color = Emerald900
+                                                )
+                                            }
+                                            Row {
+                                                IconButton(
+                                                    onClick = {
+                                                        if (myReferralCode.isNotBlank()) {
+                                                            copyToClipboard(context, "রেফারেল কোড", myReferralCode)
+                                                        }
+                                                    },
+                                                    enabled = myReferralCode.isNotBlank(),
+                                                    modifier = Modifier.testTag("copy_referral_code_button")
+                                                ) {
+                                                    Icon(Icons.Rounded.ContentCopy, contentDescription = "রেফারেল কোড কপি করুন", tint = Emerald800)
+                                                }
+                                                IconButton(
+                                                    onClick = {
+                                                        if (myReferralCode.isNotBlank()) {
+                                                            val shareText = "PrizeBD অ্যাপে প্রাইজবন্ড চেক ও অটো-অ্যালার্ট পেতে Google সাইন-ইন করে আমার রেফারেল কোড ব্যবহার করুন: $myReferralCode"
+                                                            val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                                                type = "text/plain"
+                                                                putExtra(Intent.EXTRA_TEXT, shareText)
+                                                            }
+                                                            context.startActivity(Intent.createChooser(shareIntent, "রেফারেল কোড শেয়ার করুন"))
+                                                        }
+                                                    },
+                                                    enabled = myReferralCode.isNotBlank(),
+                                                    modifier = Modifier.testTag("share_referral_code_button")
+                                                ) {
+                                                    Icon(Icons.Rounded.Share, contentDescription = "রেফারেল কোড শেয়ার করুন", tint = Emerald800)
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    if (canClaimReferral) {
+                                        Button(
+                                            onClick = {
+                                                onClaimReferralReward {
+                                                    showReferralPanel = false
+                                                }
+                                            },
+                                            enabled = !isBusy && !isPaidActive,
+                                            colors = ButtonDefaults.buttonColors(containerColor = Gold600, contentColor = Color.White),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(48.dp)
+                                                .testTag("claim_referral_reward_button"),
+                                            shape = RoundedCornerShape(12.dp)
+                                        ) {
+                                            Icon(Icons.Rounded.CardGiftcard, contentDescription = null, modifier = Modifier.size(18.dp))
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text(
+                                                if (isPaidActive) {
+                                                    "বর্তমান মেয়াদ শেষে চালু করতে পারবেন"
+                                                } else {
+                                                    "পেইড মোড (১ বছর) সক্রিয় করুন"
+                                                }
+                                            )
+                                        }
+                                    }
+
+                                    if (referredByCode.isNotBlank()) {
+                                        Surface(
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = Emerald100,
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = Emerald800, modifier = Modifier.size(18.dp))
+                                                Text(
+                                                    text = "রেফারেল কোড যুক্ত হয়েছে: $referredByCode",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = Emerald900
+                                                )
+                                            }
+                                        }
+                                    } else {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            OutlinedTextField(
+                                                value = friendCodeInput,
+                                                onValueChange = { friendCodeInput = it.uppercase() },
+                                                label = { Text("বন্ধুর রেফারেল কোড") },
+                                                placeholder = { Text("যেমন: PB8K3M2Q") },
+                                                singleLine = true,
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .testTag("friend_referral_input"),
+                                                shape = RoundedCornerShape(12.dp)
+                                            )
+                                            Button(
+                                                onClick = {
+                                                    onApplyReferralCode(friendCodeInput) {
+                                                        friendCodeInput = ""
+                                                    }
+                                                },
+                                                enabled = !isBusy && friendCodeInput.trim().length >= 4,
+                                                modifier = Modifier
+                                                    .height(52.dp)
+                                                    .testTag("apply_referral_code_button"),
+                                                shape = RoundedCornerShape(12.dp)
+                                            ) {
+                                                Text("প্রয়োগ")
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }

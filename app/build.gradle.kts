@@ -19,7 +19,7 @@ android {
     // Rolling version scheme (Android requires internal versionCode >= 1):
     //   1 -> v1.0 (কোড ১), ..., 9 -> v1.0 (কোড ৯), 10 -> v1.1 (কোড ১),
     //   90 -> v1.9 (কোড ৯), 91 -> v2.0 (কোড ১)
-    val appVersionCode = 1
+    val appVersionCode = 2
     val appDisplayCode = ((appVersionCode - 1) % 9) + 1
     val appVersionSteps = (appVersionCode - 1) / 9
     val appVersionMajor = 1 + (appVersionSteps / 10)

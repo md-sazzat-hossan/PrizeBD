@@ -11,12 +11,15 @@ import com.example.data.PublicAppConfig
 import com.example.data.UiState
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -72,14 +75,28 @@ class AppViewModel(
         initialValue = PublicAppConfig()
     )
 
-    val marketplaceState: StateFlow<UiState<List<MarketplaceListing>>> = repository.observeActiveListings()
-        .map<List<MarketplaceListing>, UiState<List<MarketplaceListing>>> { UiState.Success(it) }
-        .catch { error ->
-            val firestoreError = generateSequence(error) { it.cause }
-                .filterIsInstance<FirebaseFirestoreException>()
-                .firstOrNull()
-            if (firestoreError == null && error is CancellationException) throw error
-            emit(UiState.Error((firestoreError ?: error).message ?: "বিজ্ঞাপন লোড করা যায়নি"))
+    private val _signedInUid = MutableStateFlow<String?>(null)
+
+    fun setSignedInUid(uid: String?) {
+        _signedInUid.value = uid
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val marketplaceState: StateFlow<UiState<List<MarketplaceListing>>> = _signedInUid
+        .flatMapLatest { uid ->
+            if (uid.isNullOrBlank()) {
+                flowOf<UiState<List<MarketplaceListing>>>(UiState.Success(emptyList()))
+            } else {
+                repository.observeActiveListings()
+                    .map<List<MarketplaceListing>, UiState<List<MarketplaceListing>>> { UiState.Success(it) }
+                    .catch { error ->
+                        val firestoreError = generateSequence(error) { it.cause }
+                            .filterIsInstance<FirebaseFirestoreException>()
+                            .firstOrNull()
+                        if (firestoreError == null && error is CancellationException) throw error
+                        emit(UiState.Error((firestoreError ?: error).message ?: "বিজ্ঞাপন লোড করা যায়নি"))
+                    }
+            }
         }
         .stateIn(
             scope = viewModelScope,

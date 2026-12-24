@@ -36,6 +36,7 @@ class UserVaultViewModel(
     init {
         viewModelScope.launch {
             repository.ensureUserProfile()
+            repository.ensureReferralCode()
         }
     }
 
@@ -230,6 +231,32 @@ class UserVaultViewModel(
     fun markNotificationRead(notifId: String) {
         viewModelScope.launch {
             repository.markNotificationRead(notifId)
+        }
+    }
+
+    fun applyReferralCode(rawCode: String, onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            repository.applyReferralCode(rawCode)
+                .onSuccess { code ->
+                    _feedbackMessage.value = "রেফারেল কোড ($code) সফলভাবে যুক্ত হয়েছে!"
+                    onDone()
+                }
+                .onFailure { _feedbackMessage.value = it.message ?: "রেফারেল কোড প্রয়োগ করা যায়নি" }
+            _isBusy.value = false
+        }
+    }
+
+    fun claimReferralReward(onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            repository.claimReferralReward()
+                .onSuccess { expiry ->
+                    _feedbackMessage.value = "অভিনন্দন! ১ বছরের পেইড মোড সক্রিয় হয়েছে (মেয়াদ: ${PrizeMatcher.formatExpiryDateBn(expiry)})।"
+                    onDone()
+                }
+                .onFailure { _feedbackMessage.value = it.message ?: "পুরস্কার সক্রিয় করা যায়নি" }
+            _isBusy.value = false
         }
     }
 }

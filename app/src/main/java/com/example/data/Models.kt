@@ -65,6 +65,10 @@ data class UserProfile(
     val paymentAmount: Long = 0L,
     val bondCount: Long = 0L,
     val paidExpiresAt: Timestamp? = null,
+    val referralCode: String = "",
+    val referredByCode: String = "",
+    val referralCount: Long = 0L,
+    val referralRewardsClaimed: Long = 0L,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
@@ -85,6 +89,21 @@ data class UserProfile(
         val diff = expiryMillis - nowMillis
         if (diff <= 0L) return 0L
         return (diff + 86_399_999L) / 86_400_000L
+    }
+
+    fun nextReferralTarget(): Long = (referralRewardsClaimed + 1L) * REFERRAL_TARGET_COUNT
+
+    fun referralProgressTowardNextReward(): Long {
+        val target = nextReferralTarget()
+        val base = referralRewardsClaimed * REFERRAL_TARGET_COUNT
+        return (referralCount - base).coerceIn(0L, REFERRAL_TARGET_COUNT)
+            .let { if (referralCount >= target) REFERRAL_TARGET_COUNT else it }
+    }
+
+    fun canClaimReferralReward(): Boolean = referralCount >= nextReferralTarget()
+
+    companion object {
+        const val REFERRAL_TARGET_COUNT = 10L
     }
 }
 
