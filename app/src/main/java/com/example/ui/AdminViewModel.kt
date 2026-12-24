@@ -107,6 +107,7 @@ class AdminViewModel(
         fourthPrizesRaw: String,
         fifthPrizesRaw: String,
         published: Boolean,
+        existingDraw: PrizeDraw? = null,
         onDone: () -> Unit
     ) {
         val drawNo = PrizeMatcher.toEnglishDigits(drawNumberRaw).toLongOrNull()
@@ -125,6 +126,7 @@ class AdminViewModel(
             return
         }
         val draw = PrizeDraw(
+            id = existingDraw?.id ?: "",
             drawNumber = drawNo,
             drawDate = drawDate.trim(),
             seriesNote = seriesNote.trim().ifBlank { "সকল প্রচলিত সিরিজ" },
@@ -133,13 +135,22 @@ class AdminViewModel(
             thirdPrizes = PrizeMatcher.parseBondInput(thirdPrizesRaw).take(20),
             fourthPrizes = PrizeMatcher.parseBondInput(fourthPrizesRaw).take(20),
             fifthPrizes = PrizeMatcher.parseBondInput(fifthPrizesRaw).take(200),
+            firstAmount = existingDraw?.firstAmount ?: 600000L,
+            secondAmount = existingDraw?.secondAmount ?: 325000L,
+            thirdAmount = existingDraw?.thirdAmount ?: 100000L,
+            fourthAmount = existingDraw?.fourthAmount ?: 50000L,
+            fifthAmount = existingDraw?.fifthAmount ?: 10000L,
             published = published
         )
         viewModelScope.launch {
             _isBusy.value = true
-            repository.saveDraw(draw)
+            repository.saveDraw(draw, existingDrawId = existingDraw?.id)
                 .onSuccess {
-                    _message.value = "ড্র ${PrizeMatcher.toBengaliDigits(drawNo.toString())} সংরক্ষণ করা হয়েছে!"
+                    _message.value = if (existingDraw != null) {
+                        "ড্র ${PrizeMatcher.toBengaliDigits(drawNo.toString())} সফলভাবে আপডেট করা হয়েছে!"
+                    } else {
+                        "ড্র ${PrizeMatcher.toBengaliDigits(drawNo.toString())} সংরক্ষণ করা হয়েছে!"
+                    }
                     onDone()
                 }
                 .onFailure { _message.value = it.message ?: "ড্র সংরক্ষণ ব্যর্থ হয়েছে" }

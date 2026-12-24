@@ -646,8 +646,8 @@ class PrizeBondRepository(private val db: FirebaseFirestore) {
         )
     }
 
-    suspend fun saveDraw(draw: PrizeDraw): Result<Unit> {
-        val docId = "draw_${draw.drawNumber}"
+    suspend fun saveDraw(draw: PrizeDraw, existingDrawId: String? = null): Result<Unit> {
+        val docId = existingDrawId?.takeIf { it.isNotBlank() } ?: "draw_${draw.drawNumber}"
         val path = "draws/$docId"
         return try {
             requireUserId()

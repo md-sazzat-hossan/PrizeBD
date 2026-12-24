@@ -1,8 +1,11 @@
 package com.example.ui.screens
 
-import android.content.Intent
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -11,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -27,6 +31,9 @@ import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -56,19 +63,20 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.BuildConfig
 import com.example.data.AlertMode
 import com.example.data.GoogleSheetSync
+import com.example.data.PrizeDraw
 import com.example.data.PrizeMatcher
 import com.example.data.PublicAppConfig
 import com.example.data.RequestStatus
@@ -83,9 +91,14 @@ import com.example.ui.theme.Emerald100
 import com.example.ui.theme.Emerald800
 import com.example.ui.theme.Emerald900
 import com.example.ui.theme.Gold100
-import com.example.ui.theme.Gold600
 import com.example.ui.theme.Gold700
 import com.example.ui.theme.JetBrainsMonoFontFamily
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -115,8 +128,36 @@ fun AdminPanelScreen(
 
     var selectedTab by remember { mutableIntStateOf(0) }
     var showAddDrawDialog by remember { mutableStateOf(false) }
+    var editingDraw by remember { mutableStateOf<PrizeDraw?>(null) }
     var showScriptDialog by remember { mutableStateOf(false) }
     var showConfirmDeleteAllRejected by remember { mutableStateOf(false) }
+    var pendingCsvToSave by remember { mutableStateOf<String?>(null) }
+    val coroutineScope = rememberCoroutineScope()
+
+    val saveCsvLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("text/csv")
+    ) { uri ->
+        val csvContent = pendingCsvToSave
+        pendingCsvToSave = null
+        if (uri != null && csvContent != null) {
+            coroutineScope.launch(Dispatchers.IO) {
+                runCatching {
+                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(csvContent.toByteArray(Charsets.UTF_8))
+                        out.flush()
+                    } ?: error("ফাইলে লেখার অনুমতি পাওয়া যায়নি")
+                }.onSuccess {
+                    withContext(Dispatchers.Main) {
+                        snackbarHostState.showSnackbar("CSV ফাইলটি সফলভাবে সেভ হয়েছে!")
+                    }
+                }.onFailure { err ->
+                    withContext(Dispatchers.Main) {
+                        snackbarHostState.showSnackbar("CSV সেভ করা যায়নি: ${err.message ?: "অজানা ত্রুটি"}")
+                    }
+                }
+            }
+        }
+    }
 
     val tabs = listOf("ওভারভিউ", "ড্র", "পেইড (${allRequests.count { it.status == RequestStatus.PENDING.name }})", "ইউজার ও শিট", "সেটিংস")
 
@@ -211,18 +252,47 @@ fun AdminPanelScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        "${PrizeMatcher.toBengaliDigits(draw.drawNumber.toString())} তম ড্র • ${draw.drawDate}",
-                                        style = MaterialTheme.typography.titleSmall
-                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Text(
+                                            "${PrizeMatcher.toBengaliDigits(draw.drawNumber.toString())} তম ড্র • ${draw.drawDate}",
+                                            style = MaterialTheme.typography.titleSmall
+                                        )
+                                        if (!draw.published) {
+                                            StatusPill(
+                                                text = "খসড়া",
+                                                containerColor = Gold100,
+                                                contentColor = Gold700
+                                            )
+                                        }
+                                    }
                                     Text(
                                         "১ম: ${draw.firstPrize} | ২য়: ${draw.secondPrize}",
                                         style = MaterialTheme.typography.bodySmall,
                                         fontFamily = JetBrainsMonoFontFamily
                                     )
                                 }
-                                IconButton(onClick = { adminViewModel.deleteDraw(draw.id) }) {
-                                    Icon(Icons.Rounded.DeleteOutline, contentDescription = "ড্র মুছুন")
+                                IconButton(
+                                    onClick = { editingDraw = draw },
+                                    modifier = Modifier.testTag("admin_edit_draw_${draw.id}")
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.Edit,
+                                        contentDescription = "ড্র এডিট করুন",
+                                        tint = Emerald800
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { adminViewModel.deleteDraw(draw.id) },
+                                    modifier = Modifier.testTag("admin_delete_draw_${draw.id}")
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.DeleteOutline,
+                                        contentDescription = "ড্র মুছুন",
+                                        tint = Crimson600
+                                    )
                                 }
                             }
                         }
@@ -368,14 +438,11 @@ fun AdminPanelScreen(
                     onSaveWebhook = { adminViewModel.saveWebhookUrl(it) },
                     onSyncNow = { adminViewModel.syncAllToGoogleSheet(it) },
                     onShowScript = { showScriptDialog = true },
-                    onExportCsv = {
+                    onSaveCsv = {
                         adminViewModel.exportUsersCsv { csv ->
-                            val share = Intent(Intent.ACTION_SEND).apply {
-                                type = "text/csv"
-                                putExtra(Intent.EXTRA_SUBJECT, "PrizeBond_Users.csv")
-                                putExtra(Intent.EXTRA_TEXT, csv)
-                            }
-                            context.startActivity(Intent.createChooser(share, "Google Sheets / CSV শেয়ার করুন"))
+                            pendingCsvToSave = csv
+                            val dateStamp = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+                            saveCsvLauncher.launch("PrizeBond_Users_$dateStamp.csv")
                         }
                     }
                 )
@@ -391,13 +458,30 @@ fun AdminPanelScreen(
         }
     }
 
-    if (showAddDrawDialog) {
-        AdminAddDrawDialog(
+    if (showAddDrawDialog || editingDraw != null) {
+        val targetDraw = editingDraw
+        AdminDrawDialog(
+            initialDraw = targetDraw,
             isBusy = isBusy,
-            onDismiss = { showAddDrawDialog = false },
+            onDismiss = {
+                showAddDrawDialog = false
+                editingDraw = null
+            },
             onSave = { drawNo, date, note, p1, p2, p3, p4, p5, pub ->
-                adminViewModel.saveDraw(drawNo, date, note, p1, p2, p3, p4, p5, pub) {
+                adminViewModel.saveDraw(
+                    drawNumberRaw = drawNo,
+                    drawDate = date,
+                    seriesNote = note,
+                    firstPrizeRaw = p1,
+                    secondPrizeRaw = p2,
+                    thirdPrizesRaw = p3,
+                    fourthPrizesRaw = p4,
+                    fifthPrizesRaw = p5,
+                    published = pub,
+                    existingDraw = targetDraw
+                ) {
                     showAddDrawDialog = false
+                    editingDraw = null
                 }
             }
         )
@@ -569,9 +653,11 @@ private fun AdminUsersAndSheetTab(
     onSaveWebhook: (String) -> Unit,
     onSyncNow: (String) -> Unit,
     onShowScript: () -> Unit,
-    onExportCsv: () -> Unit
+    onSaveCsv: () -> Unit
 ) {
     var urlInput by remember(webhookUrl) { mutableStateOf(webhookUrl) }
+    var isSheetSectionExpanded by remember { mutableStateOf(false) }
+
     LazyColumn(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -583,68 +669,47 @@ private fun AdminUsersAndSheetTab(
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Google Sheets অটো-সিঙ্ক", style = MaterialTheme.typography.titleMedium)
-                    OutlinedTextField(
-                        value = urlInput,
-                        onValueChange = { urlInput = it },
-                        label = { Text("Apps Script Web App URL (https://)") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(
-                            onClick = { onSaveWebhook(urlInput) },
-                            enabled = !isBusy,
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                        ) {
-                            Text("URL সেভ")
-                        }
-                        Button(
-                            onClick = { onSyncNow(urlInput) },
-                            enabled = !isBusy && urlInput.startsWith("https://"),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                        ) {
-                            Icon(Icons.Rounded.Sync, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("সিঙ্ক করুন")
-                        }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            "নিবন্ধিত ব্যবহারকারী (${PrizeMatcher.toBengaliDigits(users.size.toString())})",
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                        Text(
+                            "সম্পূর্ণ তালিকা .csv ফাইল হিসেবে সেভ করুন",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(
-                            onClick = onShowScript,
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                        ) {
-                            Icon(Icons.Rounded.Code, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("স্ক্রিপ্ট কোড")
-                        }
-                        OutlinedButton(
-                            onClick = onExportCsv,
-                            enabled = !isBusy,
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                        ) {
-                            Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("CSV শেয়ার")
-                        }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    OutlinedButton(
+                        onClick = onSaveCsv,
+                        enabled = !isBusy,
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("admin_save_csv_button")
+                    ) {
+                        Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("CSV সেভ")
                     }
                 }
             }
         }
-        item {
-            Text(
-                "নিবন্ধিত ব্যবহারকারী (${PrizeMatcher.toBengaliDigits(users.size.toString())})",
-                style = MaterialTheme.typography.titleMedium
-            )
+        if (users.isEmpty()) {
+            item {
+                Text(
+                    "এখনো কোনো নিবন্ধিত ব্যবহারকারী নেই।",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
         items(users, key = { it.userId }) { user ->
             val mode = AlertMode.fromRaw(user.alertMode)
@@ -698,6 +763,100 @@ private fun AdminUsersAndSheetTab(
                             style = MaterialTheme.typography.bodySmall,
                             color = if (isExpired) Crimson600 else Gold700
                         )
+                    }
+                }
+            }
+        }
+        item {
+            Card(
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 56.dp)
+                            .clickable { isSheetSectionExpanded = !isSheetSectionExpanded }
+                            .padding(horizontal = 14.dp, vertical = 12.dp)
+                            .testTag("admin_toggle_sheets_sync"),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Google Sheets অটো-সিঙ্ক", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                text = if (isSheetSectionExpanded) "লুকিয়ে রাখতে ট্যাপ করুন" else "সেটিংস দেখতে ট্যাপ করুন",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Icon(
+                            imageVector = if (isSheetSectionExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                            contentDescription = if (isSheetSectionExpanded) "Google Sheets সেটিংস লুকান" else "Google Sheets সেটিংস খুলুন",
+                            tint = Emerald800
+                        )
+                    }
+                    AnimatedVisibility(visible = isSheetSectionExpanded) {
+                        Column(
+                            modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            OutlinedTextField(
+                                value = urlInput,
+                                onValueChange = { urlInput = it },
+                                label = { Text("Apps Script Web App URL (https://)") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(
+                                    onClick = { onSaveWebhook(urlInput) },
+                                    enabled = !isBusy,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                ) {
+                                    Text("URL সেভ")
+                                }
+                                Button(
+                                    onClick = { onSyncNow(urlInput) },
+                                    enabled = !isBusy && urlInput.startsWith("https://"),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                ) {
+                                    Icon(Icons.Rounded.Sync, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("সিঙ্ক করুন")
+                                }
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(
+                                    onClick = onShowScript,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                ) {
+                                    Icon(Icons.Rounded.Code, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("স্ক্রিপ্ট কোড")
+                                }
+                                OutlinedButton(
+                                    onClick = onSaveCsv,
+                                    enabled = !isBusy,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                ) {
+                                    Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("CSV সেভ")
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -859,31 +1018,34 @@ private fun AdminSettingsTab(
 }
 
 @Composable
-private fun AdminAddDrawDialog(
+private fun AdminDrawDialog(
+    initialDraw: PrizeDraw?,
     isBusy: Boolean,
     onDismiss: () -> Unit,
     onSave: (String, String, String, String, String, String, String, String, Boolean) -> Unit
 ) {
-    var drawNo by remember { mutableStateOf("") }
-    var drawDate by remember { mutableStateOf("") }
-    var seriesNote by remember { mutableStateOf("সকল প্রচলিত সিরিজ") }
-    var p1 by remember { mutableStateOf("") }
-    var p2 by remember { mutableStateOf("") }
-    var p3 by remember { mutableStateOf("") }
-    var p4 by remember { mutableStateOf("") }
-    var p5 by remember { mutableStateOf("") }
-    var published by remember { mutableStateOf(true) }
+    val isEditing = initialDraw != null
+    var drawNo by remember(initialDraw?.id) { mutableStateOf(initialDraw?.drawNumber?.toString() ?: "") }
+    var drawDate by remember(initialDraw?.id) { mutableStateOf(initialDraw?.drawDate ?: "") }
+    var seriesNote by remember(initialDraw?.id) { mutableStateOf(initialDraw?.seriesNote ?: "সকল প্রচলিত সিরিজ") }
+    var p1 by remember(initialDraw?.id) { mutableStateOf(initialDraw?.firstPrize ?: "") }
+    var p2 by remember(initialDraw?.id) { mutableStateOf(initialDraw?.secondPrize ?: "") }
+    var p3 by remember(initialDraw?.id) { mutableStateOf(initialDraw?.thirdPrizes?.joinToString(", ") ?: "") }
+    var p4 by remember(initialDraw?.id) { mutableStateOf(initialDraw?.fourthPrizes?.joinToString(", ") ?: "") }
+    var p5 by remember(initialDraw?.id) { mutableStateOf(initialDraw?.fifthPrizes?.joinToString(", ") ?: "") }
+    var published by remember(initialDraw?.id) { mutableStateOf(initialDraw?.published ?: true) }
+    var validationError by remember(initialDraw?.id) { mutableStateOf<String?>(null) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("নতুন লটারি ড্র যোগ করুন") },
+        title = { Text(if (isEditing) "ড্র ফলাফল এডিট করুন" else "নতুন লটারি ড্র যোগ করুন") },
         text = {
             LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                item { OutlinedTextField(drawNo, { drawNo = it }, label = { Text("ড্র নাম্বার *") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.fillMaxWidth()) }
-                item { OutlinedTextField(drawDate, { drawDate = it }, label = { Text("তারিখ (যেমন: ৩১ জুলাই ২০২৫) *") }, singleLine = true, modifier = Modifier.fillMaxWidth()) }
+                item { OutlinedTextField(drawNo, { drawNo = it; validationError = null }, label = { Text("ড্র নাম্বার *") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.fillMaxWidth()) }
+                item { OutlinedTextField(drawDate, { drawDate = it; validationError = null }, label = { Text("তারিখ (যেমন: ৩১ জুলাই ২০২৫) *") }, singleLine = true, modifier = Modifier.fillMaxWidth()) }
                 item { OutlinedTextField(seriesNote, { seriesNote = it }, label = { Text("সিরিজ নোট") }, singleLine = true, modifier = Modifier.fillMaxWidth()) }
-                item { OutlinedTextField(p1, { p1 = it }, label = { Text("১ম পুরস্কার (৭ ডিজিট) *") }, singleLine = true, modifier = Modifier.fillMaxWidth()) }
-                item { OutlinedTextField(p2, { p2 = it }, label = { Text("২য় পুরস্কার (৭ ডিজিট) *") }, singleLine = true, modifier = Modifier.fillMaxWidth()) }
+                item { OutlinedTextField(p1, { p1 = it; validationError = null }, label = { Text("১ম পুরস্কার (৭ ডিজিট) *") }, singleLine = true, modifier = Modifier.fillMaxWidth()) }
+                item { OutlinedTextField(p2, { p2 = it; validationError = null }, label = { Text("২য় পুরস্কার (৭ ডিজিট) *") }, singleLine = true, modifier = Modifier.fillMaxWidth()) }
                 item { OutlinedTextField(p3, { p3 = it }, label = { Text("৩য় পুরস্কার (কমা/স্পেস)") }, singleLine = true, modifier = Modifier.fillMaxWidth()) }
                 item { OutlinedTextField(p4, { p4 = it }, label = { Text("৪র্থ পুরস্কার (কমা/স্পেস)") }, singleLine = true, modifier = Modifier.fillMaxWidth()) }
                 item { OutlinedTextField(p5, { p5 = it }, label = { Text("৫ম পুরস্কার (কমা/স্পেস)") }, minLines = 2, modifier = Modifier.fillMaxWidth()) }
@@ -897,15 +1059,36 @@ private fun AdminAddDrawDialog(
                         Switch(checked = published, onCheckedChange = { published = it })
                     }
                 }
+                if (validationError != null) {
+                    item {
+                        Text(
+                            text = validationError.orEmpty(),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Crimson600
+                        )
+                    }
+                }
             }
         },
         confirmButton = {
             Button(
-                onClick = { onSave(drawNo, drawDate, seriesNote, p1, p2, p3, p4, p5, published) },
+                onClick = {
+                    val parsedDrawNo = PrizeMatcher.toEnglishDigits(drawNo).toLongOrNull()
+                    val norm1 = PrizeMatcher.normalizeSingleBond(p1)
+                    val norm2 = PrizeMatcher.normalizeSingleBond(p2)
+                    when {
+                        parsedDrawNo == null || parsedDrawNo < 1L -> validationError = "সঠিক ড্র নাম্বার দিন।"
+                        drawDate.isBlank() -> validationError = "ড্র-এর তারিখ দিন।"
+                        norm1 == null || norm2 == null -> validationError = "১ম ও ২য় পুরস্কারের সঠিক ৭ ডিজিটের নাম্বার দিন।"
+                        else -> onSave(drawNo, drawDate, seriesNote, p1, p2, p3, p4, p5, published)
+                    }
+                },
                 enabled = !isBusy,
-                modifier = Modifier.height(48.dp)
+                modifier = Modifier
+                    .height(48.dp)
+                    .testTag("admin_save_draw_button")
             ) {
-                Text("সংরক্ষণ করুন")
+                Text(if (isEditing) "আপডেট করুন" else "সংরক্ষণ করুন")
             }
         },
         dismissButton = {
