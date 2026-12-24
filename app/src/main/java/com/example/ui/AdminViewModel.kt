@@ -227,7 +227,7 @@ class AdminViewModel(
                     val msg = if (scriptCode.isBlank() ||
                         scriptCode.trim() == GoogleSheetSync.APPS_SCRIPT_TEMPLATE.trim()
                     ) {
-                        "ডিফল্ট Apps Script v2.0 পুনরুদ্ধার হয়েছে!"
+                        "ডিফল্ট Apps Script v1 পুনরুদ্ধার হয়েছে!"
                     } else {
                         "আপনার কাস্টম স্ক্রিপ্ট কোড আপডেট ও সংরক্ষিত হয়েছে!"
                     }

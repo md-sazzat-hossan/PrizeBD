@@ -496,7 +496,7 @@ fun AdminPanelScreen(
                 ) {
                     Text("Apps Script কোড এডিটর", style = MaterialTheme.typography.titleMedium)
                     StatusPill(
-                        text = if (isCustom) "কাস্টম" else "ডিফল্ট v2.0",
+                        text = if (isCustom) "কাস্টম" else "ডিফল্ট v1",
                         containerColor = if (isCustom) Gold100 else Emerald100,
                         contentColor = if (isCustom) Gold700 else Emerald900
                     )
@@ -887,8 +887,8 @@ private fun AdminUsersAndSheetTab(
                             OutlinedTextField(
                                 value = apiKeyInput,
                                 onValueChange = { apiKeyInput = it },
-                                label = { Text("Apps Script API_KEY") },
-                                placeholder = { Text("Script Properties-এ সেট করা API_KEY") },
+                                label = { Text("Apps Script API_KEY (ঐচ্ছিক)") },
+                                placeholder = { Text("v1-এ খালি রাখুন; কাস্টম স্ক্রিপ্টে লাগলে দিন") },
                                 singleLine = true,
                                 visualTransformation = if (showApiKey) VisualTransformation.None else PasswordVisualTransformation(),
                                 trailingIcon = {
